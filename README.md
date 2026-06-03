@@ -1,86 +1,106 @@
-# SASHIMI: Spatial Analysis for Segmented Histopathology Images using Machine Intelligence
-SASHIMI is a tool for capturing spatial cell-cell interactions in histopathology image using spatial summary statistics.
+# SASHIMI: Spatial Analysis for Segmented Histopathology Images: Methods and Implementation
+
+SASHIMI is a browser-based framework for exploratory spatial analysis of segmented histopathology images using point pattern data, marked point pattern data, spatial statistics, and topological data analysis.
 
 ## Description
-**SASHIMI** is a web-based framework developed in R and Python for extraction, visualization, and computation of spatial and topological features from AI-segmented histopathology images, enabling real-time analysis of tumor microenvironment structure. The framework serves as an exploratory and feature-extraction tool for marked point pattern data, producing two complementary types of outputs:
 
-- (i) Functional features that capture distance-based spatial dynamics through classical point process statistics (Ripley's K-function, pair correlation function, nearest-neighbor distance distributions) and topological summaries via persistent homology computed on witness complexes, quantifying multi-scale geometric patterns in cell-type arrangements.
-  
-- (ii) Scalar-valued indices that summarize spatial autocorrelation (Moran's I), inter-slide similarity (Jaccard index), and topological signatures (persistence diagram summary statistics: persistence entropy, Betti numbers, landscape norms) to enable direct comparison across tissue samples.
-  
-By integrating topological data analysis with spatial statistics, SASHIMI captures both first-order (clustering, dispersion) and higher-order (connectivity, voids, loop structures) spatial characteristics that conventional point process methods alone cannot detect, providing a comprehensive mathematical representation of tumor architecture for downstream survival analysis.
+**SASHIMI** analyzes cell-level coordinates and cell-type annotations extracted from segmented histopathology images. After nuclei or cells have been segmented and classified, the resulting data can be represented as point pattern, where each point corresponds to a cell location. When cell-type labels are included, the same data are treated as a marked point pattern, allowing spatial relationships between different cell types to be studied directly.
 
-### Key Features
+The framework is designed for exploratory analysis and feature extraction from tumor microenvironment data. It computes spatial and topological descriptors that summarize cell-type abundance, clustering, segregation, local proximity, and higher-order tissue organization. For example, cross-type spatial functions can be used to describe tumor–immune or stromal–immune proximity across distance, while topological summaries can describe connected components and loops formed by selected cell populations.
 
-- **Spatial Summary Statistics**: Spatial summary statistics are functions that analyze the spatial characteristics of points based on their locations and relationships. These functions characterize properties such as clustering, regularity, and inter-type spatial relationships.
+SASHIMI produces two main types of outputs. Functional outputs describe distance-dependent spatial behavior, such as Ripley’s K-function, L-function, G-function, J-function, pair correlation function, and their cross-type variants. Scalar outputs summarize spatial autocorrelation, areal similarity, and topological structure, including measures such as Moran’s I, Geary’s C, similarity indices, and persistence-diagram summaries.
 
-- **Areal Data Indices**: This representation enables quantification of spatial structure through statistics that assess cell-type aggregation, dispersion, and compositional similarity across tissue regions.
+SASHIMI does not operate directly on raw whole-slide images. It assumes that segmentation and cell classification have already been performed, and uses the resulting coordinate-label table as input.
 
-- **Topological Features**: Topology, a branch of mathematics concerned with the qualitative properties of geometric structures, forms the basis of topological data analysis (TDA). It characterizes spatial patterns through geometric features such as the number of connected components and loops. 
+### Features
 
+* **Spatial Summary Statistics**: Computes distance-based point pattern summaries, including K-, L-, G-, F-, J-, pair correlation, and mark connection functions. These functions describe clustering, inhibition, nearest-neighbor structure, and cross-type spatial interaction.
+
+* **Areal Data Indices**: Converts continuous point patterns into grid-based representations and computes spatial autocorrelation and similarity measures. These features summarize regional cell-type aggregation, dispersion, and compositional overlap across tissue regions.
+
+* **Topological Features**: Computes persistent-homology-based summaries using witness complexes. These features describe connected components and loops across spatial scales and provide information that is not captured by pairwise distance summaries alone.
 
 ## System Requirements
-This framework requires the use of following software dependencies. 
+
+This framework requires the following software dependencies.
 
 R Environment (v4.5.1+)
-```{r}
-library(spatstat)  #(version >= 3.3)
-library(dispRity)  #(version >= 1.9)
-library(spdep)     #(version >= 1.3)
-library(dplyr)     #(version >= 1.1.4)
+
+```r
+library(spatstat)  # version >= 3.3
+library(dispRity)  # version >= 1.9
+library(spdep)     # version >= 1.3
+library(dplyr)     # version >= 1.1.4
 ```
 
 Python Environment (v3.11+)
-```{python}
-import pandas as pd                              #(version >= 2.3)
-import numpy as np                               #(version >= 2.2.0)
 
-import matplotlib.pyplot as plt                  #(version >= (3.10)
- from matplotlib.colors import ListedColormap
+```python
+import pandas as pd        # version >= 2.3
+import numpy as np         # version >= 2.2.0
+import matplotlib.pyplot as plt  # version >= 3.10
 
-import scipy import ndimage                      #(version >= (1.16)
- from scipy.ndimage import distance_transform_bf
- from scipy.stats import gaussian_kde
+from matplotlib.colors import ListedColormap
+from scipy import ndimage
+from scipy.ndimage import distance_transform_bf
+from scipy.stats import gaussian_kde
 
-import gudhi                                     #(version >= (3.11)
-
+import gudhi               # version >= 3.11
 ```
-## Web page
-### ** To be added ** 
 
+## Web page
+
+The SASHIMI web application is available at:
+
+https://lce.biohpc.swmed.edu/sashimi/
+
+The website presents an online interface for spatial analyses. The workflow follows:
+
+1. Upload one or two point-pattern CSV files.
+2. Select a spatial feature for computation.
+3. Visualize and download the computed results.
 
 ## Input/Output Specifications
+
 ### Standardized Input Format
 
-All feature modules accept a unified CSV format with the following structure:
+All feature modules accept a CSV file containing cell-level spatial coordinates and cell-type annotations.
 
-| Column | Type | Description |
-|--------|------|-------------|
-| `x` | float | X-coordinate of cell centroid |
-| `y` | float | Y-coordinate of cell centroid |
-| `type` | string | Cell classification (`immune`, `stromal`, `tumor`, `other`) |
+| Column | Type   | Description                                                           |
+| ------ | ------ | --------------------------------------------------------------------- |
+| `x`    | float  | X-coordinate of cell centroid                                         |
+| `y`    | float  | Y-coordinate of cell centroid                                         |
+| `type` | string | Cell classification, such as `immune`, `stromal`, `tumor`, or `other` |
+
+The cell-type column does not strictly need to be named `type`; custom column names are supported in the analysis interface.
 
 **File Requirements:**
-- Format: CSV (comma-separated values)
-- Maximum size: 4MB
+
+* Format: CSV
+* Maximum size: 4 MB per file
+* Input data must should be preprocessed/segmented beforehand. 
 
 ### Output Specifications
-All types of computed features are downloadable in .csv format, directly from the web.
 
-#### Areal Data  
-- **Format**: 1 × m DataFrame
-- **Content**: Autocorrelation/Similarity indicies in scalar values.
-- **Example metrics**: Moran's I, Geary's C, Cosine similarity, etc...
-  
-#### Functional Data  
-- **Format**: 500 × 3 DataFrame
-- **Content**: Functional data representing spatial functions, computed at 500 bin width points.
-- **Example metrics**: K-function, Pair correlation function, G-fucntion, etc...
+Computed features are returned in tabular form and can be downloaded as CSV files from the web interface.
 
-#### Topological Data  
-- **Format**: 1 × m DataFrame
-- **Content**: Summary statistics of persistence diagram
-- **Example metrics**: min/max/std of Betti 0, 1 numbers
+#### Areal Data
+
+* **Format**: 1 × m DataFrame
+* **Content**: Scalar spatial autocorrelation and similarity indices computed from grid-level tissue representations
+* **Example metrics**: Moran’s I, Geary’s C, quadrat count statistic, cosine similarity, Morisita-Horn index
+
+#### Functional Data
+
+* **Format**: 500 × 3 DataFrame
+* **Content**: Distance-indexed spatial functions evaluated over a regular grid of distance values
+* **Example metrics**: K-function, L-function, G-function, J-function, pair correlation function, cross-type spatial functions
+
+#### Topological Data
+
+* **Format**: 1 × m DataFrame
+* **Content**: Scalar summaries of persistence diagrams computed from witness complexes
+* **Example metrics**: Number of H0/H1 features, birth-time summaries, death-time summaries, lifetime summaries
 
 ## Repository Structure
 
@@ -88,14 +108,14 @@ All types of computed features are downloadable in .csv format, directly from th
 SASHIMI/
 ├── src/                            # Core computational modules
 │   ├── features/
-│   │   ├── areal.R                # Areal Data Indices computation
-│   │   ├── functional.R           # Spatial Summary Statistics
-│   │   └── topological.py         # Topological Features
+│   │   ├── areal.R                # Areal data indices
+│   │   ├── functional.R           # Spatial summary statistics
+│   │   └── topological.py         # Topological features
 │   └── utils/
-│       └── helpers.R              # Helper functions (normalization, regularization)
+│       └── helpers.R              # Helper functions
 │
 ├── data/                          # Input datasets
-│   ├── example_point_patternA.csv # Raw example data
+│   ├── example_point_patternA.csv # Example point pattern data
 │   ├── example_point_patternB.csv
 │   ├── example_imageA.png
 │   └── example_imageB.svg         # Visualization of example data
@@ -105,15 +125,13 @@ SASHIMI/
 │   │   ├── 01_areal_functional_workflow.R
 │   │   └── 02_topological_workflow.ipynb
 │   └── outputs/                   # Example outputs
-|       ├── example_A_areal.csv
-|       ├── example_A_K_function.csv
-|       ├── example_B_topological.csv
-|       └── example_B_topological_by_dimension.csv       
+│       ├── example_A_areal.csv
+│       ├── example_A_K_function.csv
+│       ├── example_B_topological.csv
+│       └── example_B_topological_by_dimension.csv       
 │
 ├── README.md
 ├── LICENSE
 └── DESCRIPTION                  
 ```
 
-
-olumn name does not strictly have to be "type"; custom naming is supported.
