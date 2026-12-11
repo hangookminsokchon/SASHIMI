@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+  <title>SASHIMI — Spatial Analysis for Segmented Histopathology Images</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css?family=Varela+Round&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css?family=Nunito:200,200i,300,300i,400,400i,600,600i,700,700i,800,800i,900,900i&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/css/bootstrap.min.css" crossorigin="anonymous" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" crossorigin="anonymous" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body id="page-top">
+  <!-- Navigation (Start Bootstrap Grayscale) -->
+  <nav class="navbar navbar-expand-lg navbar-light fixed-top" id="mainNav">
+    <div class="container">
+      <a class="navbar-brand js-scroll-trigger" href="#page-top">SASHIMI</a>
+      <button class="navbar-toggler navbar-toggler-right" type="button" data-toggle="collapse" data-target="#navbarResponsive" aria-controls="navbarResponsive" aria-expanded="false" aria-label="Toggle navigation">
+        Menu <i class="fas fa-bars ml-1"></i>
+      </button>
+      <div class="collapse navbar-collapse" id="navbarResponsive">
+        <ul class="navbar-nav ml-auto">
+          <li class="nav-item"><a class="nav-link js-scroll-trigger" href="#about">About</a></li>
+          <li class="nav-item"><a class="nav-link js-scroll-trigger" href="#analysis" id="nav-single">Analysis</a></li>
+          <li class="nav-item"><a class="nav-link js-scroll-trigger" href="#batch-anchor" id="nav-batch">Batch</a></li>
+          <li class="nav-item"><a class="nav-link js-scroll-trigger" href="#descriptors">Descriptors</a></li>
+          <li class="nav-item"><a class="nav-link js-scroll-trigger" href="#contact">Contact</a></li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Masthead / Hero -->
+  <header class="masthead">
+    <div class="container d-flex h-100 align-items-center">
+      <div class="mx-auto text-center">
+        <h1 class="mx-auto my-0 text-uppercase">SASHIMI</h1>
+        <p class="text-white-50 mx-auto mt-4 mb-5 subtitle">
+          <b>S</b>patial <b>A</b>nalysis for <b>S</b>egmented <b>H</b>istopathology <b>I</b>mages: <b>M</b>ethods and <b>I</b>mplementation
+        </p>
+        <div class="d-flex justify-content-center flex-wrap hero-actions">
+          <a class="btn btn-info btn-md js-scroll-trigger m-2" href="#analysis" id="hero-btn-single">
+            <i class="fas fa-cog mr-2"></i>Analysis
+          </a>
+          <a class="btn btn-primary btn-md js-scroll-trigger m-2" href="#batch-anchor" id="hero-btn-batch">
+            <i class="fas fa-layer-group mr-2"></i>Batch Cohort
+          </a>
+          <a class="btn btn-success btn-md m-2" href="https://github.com/hangookminsokchon/SASHIMI" target="_blank" rel="noopener">
+            <i class="fab fa-github mr-2"></i>GitHub
+          </a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- About & How It Works -->
+  <section class="about-section text-center" id="about">
+    <div class="container">
+      <div class="row">
+        <div class="col-lg-9 mx-auto">
+          <h2 class="text-uppercase text-white mb-4">What is SASHIMI</h2>
+          <p class="text-white-50 my-4 text-justify">
+            SASHIMI is a computational framework designed to extract quantitative, statistically robust summaries of cell-cell interactions within the Tumor Microenvironment (TME). Leveraging spatial statistics, areal indices, and topological data analysis, SASHIMI translates cell coordinate and label tables from segmented histopathological images into standardized descriptors for both single-region exploration and multi-region batch cohort analyses.
+          </p>
+
+          <h2 class="text-uppercase text-white my-5">How SASHIMI works</h2>
+          <div class="row text-white-50 pb-5">
+            <div class="col-md-4 p-3">
+              <div class="shadow p-4 rounded how-card h-100">
+                <i class="fas fa-file-image fa-3x mb-4 steps"></i>
+                <h5 class="steps mb-2">1. Upload Files</h5>
+                <p class="small mb-0">Upload one or two region CSVs (<code>x, y, type</code>) or a multi-region batch ZIP with an optional patient manifest.</p>
+              </div>
+            </div>
+            <div class="col-md-4 p-3">
+              <div class="shadow p-4 rounded how-card h-100">
+                <i class="fas fa-hourglass-half fa-3x mb-4 steps"></i>
+                <h5 class="steps mb-2">2. Run Analysis</h5>
+                <p class="small mb-0">Compute all 27 spatial, areal, and witness-complex descriptors, tissue neighborhood profiles, and cohort statistics.</p>
+              </div>
+            </div>
+            <div class="col-md-4 p-3">
+              <div class="shadow p-4 rounded how-card h-100">
+                <i class="fas fa-file-download fa-3x mb-4 steps"></i>
+                <h5 class="steps mb-2">3. Download Results</h5>
+                <p class="small mb-0">Inspect aspect-preserved plots, neighborhood heatmaps, and download publication-ready CSV tables or full ZIP archives.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Online Analysis (Single/Pairwise + Batch Cohort) -->
+  <section class="projects-section bg-light" id="analysis">
+    <div class="container">
+      <div id="batch-anchor"></div>
+      <h2 class="text-uppercase mb-3 text-center">Online Analysis</h2>
+      <p class="text-center text-muted mb-4">
+        Please read this <a href="#descriptors" class="font-weight-bold js-scroll-trigger text-teal">document</a> for the 27 descriptors, input CSV format, and manifest annotation.
+      </p>
+
+      <!-- Mode Switcher -->
+      <div class="d-flex justify-content-center mb-4">
+        <ul class="nav nav-pills sashimi-pills" id="modeTabs" role="tablist">
+          <li class="nav-item">
+            <a class="nav-link active" id="tab-link-single" data-toggle="pill" href="#panel-single" role="tab">
+              <i class="fas fa-crosshairs mr-1"></i> Single / Pairwise Analysis
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" id="tab-link-batch" data-toggle="pill" href="#panel-batch" role="tab">
+              <i class="fas fa-layer-group mr-1"></i> Batch Cohort Analysis
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <div class="tab-content" id="modeTabContent">
+        <!-- MODE 1: SINGLE / PAIRWISE -->
+        <div class="tab-pane fade show active" id="panel-single" role="tabpanel">
+          <div class="analysis-card mx-auto">
+            <form id="single-form" enctype="multipart/form-data">
+              <div class="form-row m-auto analysis-form-inner">
+                <div class="mb-3 w-100">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="label-title">Upload Pattern A (.csv) <span class="text-danger">*</span></span>
+                    <span class="small">
+                      <a class="image_example_open text-teal font-weight-bold mr-2" href="/download/example/example_single_A.csv" download>
+                        <i class="far fa-images mr-1"></i>Examples
+                      </a>
+                      <a class="text-muted" href="/download/example/example_single_with_mark.csv" download>(4-col Mark CSV)</a>
+                    </span>
+                  </div>
+                  <div class="custom-file">
+                    <input type="file" class="custom-file-input" id="file-a" name="file_a" accept=".csv" />
+                    <label class="custom-file-label" for="file-a">Choose an input file (&le;4 MB)</label>
+                  </div>
+                </div>
+
+                <div class="mb-3 w-100">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="label-title">Upload Pattern B (.csv, optional)</span>
+                    <a class="image_example_open small text-teal font-weight-bold" href="/download/example/example_single_B.csv" download>
+                      <i class="far fa-images mr-1"></i>Examples
+                    </a>
+                  </div>
+                  <div class="custom-file">
+                    <input type="file" class="custom-file-input" id="file-b" name="file_b" accept=".csv" />
+                    <label class="custom-file-label" for="file-b">Choose an optional comparison file (&le;4 MB)</label>
+                  </div>
+                </div>
+
+                <div class="mb-3 w-100">
+                  <label class="label-title" for="feature-select">Select a functional feature:</label>
+                  <select class="custom-select" id="feature-select" name="feature">
+                    <optgroup label="Cumulative Pair Counts">
+                      <option value="K_single">K_single (Single-type Ripley's K-function)</option>
+                      <option value="L_single">L_single (Single-type Besag's L-function)</option>
+                      <option value="K_sector">K_sector (Directional K-function)</option>
+                      <option value="K_cross">K_cross (Cross-type Ripley's K-function)</option>
+                      <option value="L_cross">L_cross (Cross-type Besag's L-function)</option>
+                      <option value="K_mark">K_mark (Mark-weighted K-function; requires numeric 4th column)</option>
+                    </optgroup>
+                    <optgroup label="Nearest Neighbor &amp; Empty Space">
+                      <option value="G_single">G_single (Single-type Nearest-Neighbor G-function)</option>
+                      <option value="F_single">F_single (Single-type Empty-Space F-function)</option>
+                      <option value="J_single">J_single (Single-type J-function)</option>
+                      <option value="G_cross">G_cross (Directed Cross-type G-function, all 6 pairs)</option>
+                      <option value="F_cross">F_cross (Cross-type Empty-Space F-function)</option>
+                      <option value="J_cross">J_cross (Directed Cross-type J-function, all 6 pairs)</option>
+                    </optgroup>
+                    <optgroup label="Distance-Specific Pair Intensity">
+                      <option value="PairCorrelation">PairCorrelation (Single-type PCF)</option>
+                      <option value="PairCorrelation_cross">PairCorrelation_cross (Directed Cross-type PCF, all 6 pairs)</option>
+                      <option value="MarkConnect_cross">MarkConnect_cross (Mark Connection Function, seeded)</option>
+                    </optgroup>
+                  </select>
+                </div>
+
+                <div id="sector-controls" class="w-100 mb-3 d-none">
+                  <div class="row">
+                    <div class="col-sm-6 mb-2 mb-sm-0">
+                      <label class="small font-weight-bold" for="sector-begin">Sector Begin (degrees)</label>
+                      <input type="number" class="form-control" id="sector-begin" name="sector_begin" value="-30" step="5" />
+                    </div>
+                    <div class="col-sm-6">
+                      <label class="small font-weight-bold" for="sector-end">Sector End (degrees)</label>
+                      <input type="number" class="form-control" id="sector-end" name="sector_end" value="30" step="5" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mb-3 w-100 p-3 bg-white border rounded">
+                  <div class="d-flex justify-content-between align-items-center flex-wrap">
+                    <div class="custom-control custom-checkbox">
+                      <input type="checkbox" class="custom-control-input" id="single-run-topo" name="run_topology" value="1" {% if not topo_available %}disabled{% endif %} />
+                      <label class="custom-control-label font-weight-bold small" for="single-run-topo">
+                        Compute Witness-Complex Topology (seed=2026, open H<sub>1</sub> capped at &alpha;&sup2;=0.1)
+                      </label>
+                    </div>
+                    <div class="d-flex align-items-center mt-2 mt-sm-0">
+                      <label class="small font-weight-bold mb-0 mr-2" for="single-topo-draws">Draws:</label>
+                      <input type="number" id="single-topo-draws" name="topo_draws" class="form-control form-control-sm" style="width:70px;" value="10" min="1" max="20" />
+                    </div>
+                  </div>
+                  {% if not topo_available %}
+                  <small class="text-warning d-block mt-1">Python GUDHI not detected; set <code>SASHIMI_TOPO_PYTHON</code> to enable.</small>
+                  {% else %}
+                  <small class="text-muted d-block mt-1">All 45 areal scalar descriptors (including tile-aligned Bhattacharyya and 12 join counts) are always computed.</small>
+                  {% endif %}
+                </div>
+
+                <!-- Production Verification Code (CAPTCHA) slot — uncomment when integrating with gateway captcha.php
+                <div class="mb-3 w-100">
+                  <span class="label-title">Verification code:</span>
+                  <div class="d-flex">
+                    <input type="text" id="vercode" name="vercode" class="form-control mr-3" placeholder="Enter the 4 characters">
+                    <img class="ml-auto captcha" src="./captcha.php" alt="Verification code">
+                  </div>
+                </div>
+                -->
+              </div>
+
+              <div class="text-center mt-4">
+                <button type="submit" class="btn btn-primary m-1">Submit</button>
+                <button type="button" class="btn btn-outline-teal m-1" id="btn-ex-ab">Run Example A &amp; B</button>
+                <button type="button" class="btn btn-outline-teal m-1" id="btn-ex-mark">Run 4-Col Mark Example (K_mark)</button>
+              </div>
+            </form>
+
+            <div id="single-status" class="alert mt-4 d-none" role="alert"></div>
+          </div>
+
+          <!-- Single Results (Original SASHIMI Centered Output Sections) -->
+          <div id="single-results" class="mt-5 d-none">
+            <div class="text-center mb-5">
+              <h3 class="text-uppercase mb-3">Areal Results:</h3>
+              <div id="single-counts" class="mb-3"></div>
+              <div class="result-plot-box mb-3">
+                <img id="img-pp" class="img-fluid rounded border bg-white p-2" alt="Point patterns plot" />
+              </div>
+              <div class="mb-3">
+                <a id="dl-areal-csv" class="btn btn-primary" href="#">Download Areal Results</a>
+              </div>
+              <div id="tbl-areal" class="table-responsive table-box bg-white border rounded text-left"></div>
+            </div>
+
+            <div class="text-center mb-5">
+              <h3 class="text-uppercase mb-3">Functional Results:</h3>
+              <div id="func-notice" class="alert alert-warning d-none mx-auto" style="max-width: 780px;"></div>
+              <div class="result-plot-box mb-3">
+                <img id="img-func" class="img-fluid rounded border bg-white p-2" alt="Functional plot" />
+              </div>
+              <div class="mb-3">
+                <a id="dl-func-csv" class="btn btn-primary" href="#">Download Functional Results</a>
+              </div>
+              <div id="tbl-func" class="table-responsive table-box bg-white border rounded text-left"></div>
+            </div>
+
+            <div id="single-topo-card" class="text-center mb-4 d-none">
+              <h3 class="text-uppercase mb-3">Topological Results:</h3>
+              <div class="mb-3">
+                <a id="dl-topo-csv" class="btn btn-primary" href="#">Download Topological Results</a>
+              </div>
+              <div id="tbl-topo" class="table-responsive table-box bg-white border rounded text-left"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODE 2: BATCH COHORT -->
+        <div class="tab-pane fade" id="panel-batch" role="tabpanel">
+          <div class="analysis-card mx-auto">
+            <form id="batch-form" enctype="multipart/form-data">
+              <div class="form-row m-auto analysis-form-inner">
+                <div class="mb-3 w-100">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="label-title">Option A — Upload Batch Region Archive (.zip)</span>
+                    <a class="image_example_open small text-teal font-weight-bold" href="/download/example/example_batch_regions.zip" download>
+                      <i class="far fa-file-archive mr-1"></i>Example Batch ZIP (24 regions)
+                    </a>
+                  </div>
+                  <div class="custom-file">
+                    <input type="file" class="custom-file-input" id="batch-zip" name="batch_zip" accept=".zip" />
+                    <label class="custom-file-label" for="batch-zip">Choose a .zip containing region CSVs</label>
+                  </div>
+                </div>
+
+                <div class="mb-3 w-100">
+                  <span class="label-title d-block mb-1">Option B — Or Select Multiple Region CSVs</span>
+                  <div class="custom-file">
+                    <input type="file" class="custom-file-input" id="batch-csvs" name="batch_csvs" accept=".csv" multiple />
+                    <label class="custom-file-label" for="batch-csvs">Select multiple .csv files (&le;4 MB each)</label>
+                  </div>
+                </div>
+
+                <div class="mb-3 w-100">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="label-title">Optional Cohort Manifest (.csv)</span>
+                    <a class="image_example_open small text-teal font-weight-bold" href="/download/example/example_batch_manifest.csv" download>
+                      <i class="fas fa-table mr-1"></i>Example Manifest (12 patients)
+                    </a>
+                  </div>
+                  <div class="custom-file">
+                    <input type="file" class="custom-file-input" id="manifest-csv" name="manifest_csv" accept=".csv" />
+                    <label class="custom-file-label" for="manifest-csv">region_file, patient_id, slide_id, group, time, event, age, stage</label>
+                  </div>
+                </div>
+
+                <div class="mb-3 w-100 p-3 bg-white border rounded">
+                  <span class="label-title d-block mb-2">Descriptors &amp; Downstream Analyses</span>
+                  <div class="row">
+                    <div class="col-md-6">
+                      <div class="custom-control custom-checkbox mb-1">
+                        <input type="checkbox" class="custom-control-input" id="chk-areal" name="compute_areal" value="1" checked />
+                        <label class="custom-control-label small" for="chk-areal">Areal &amp; Grid Indices (45 cols)</label>
+                      </div>
+                      <div class="custom-control custom-checkbox mb-1">
+                        <input type="checkbox" class="custom-control-input" id="chk-func" name="compute_functional" value="1" checked />
+                        <label class="custom-control-label small" for="chk-func">Functional Band-Means (K, L, Ksector, G, F, J, PCF, MCF)</label>
+                      </div>
+                    </div>
+                    <div class="col-md-6">
+                      <div class="custom-control custom-checkbox mb-1">
+                        <input type="checkbox" class="custom-control-input" id="chk-nb" name="compute_neighborhood" value="1" checked />
+                        <label class="custom-control-label small" for="chk-nb">Tissue Neighborhood Excess Matrix (Fig. 3)</label>
+                      </div>
+                      <div class="custom-control custom-checkbox mb-1">
+                        <input type="checkbox" class="custom-control-input" id="chk-topo" name="compute_topology" value="1" {% if not topo_available %}disabled{% endif %} />
+                        <label class="custom-control-label small" for="chk-topo">Witness Complex Topology (slower)</label>
+                      </div>
+                    </div>
+                  </div>
+                  <hr class="my-2" />
+                  <div class="row">
+                    <div class="col-6 col-sm-3 mb-2 mb-sm-0">
+                      <label class="small font-weight-bold mb-1">r_min</label>
+                      <input type="number" class="form-control form-control-sm" name="r_min" value="0.005" step="0.001" />
+                    </div>
+                    <div class="col-6 col-sm-3 mb-2 mb-sm-0">
+                      <label class="small font-weight-bold mb-1">r_max</label>
+                      <input type="number" class="form-control form-control-sm" name="r_max" value="0.030" step="0.001" />
+                    </div>
+                    <div class="col-6 col-sm-2">
+                      <label class="small font-weight-bold mb-1">r_nb</label>
+                      <input type="number" class="form-control form-control-sm" name="r_nb" value="0.015" step="0.001" />
+                    </div>
+                    <div class="col-6 col-sm-2">
+                      <label class="small font-weight-bold mb-1">min_cells</label>
+                      <input type="number" class="form-control form-control-sm" name="min_cells" value="50" min="5" step="5" />
+                    </div>
+                    <div class="col-6 col-sm-2">
+                      <label class="small font-weight-bold mb-1">topo_draws</label>
+                      <input type="number" class="form-control form-control-sm" name="topo_draws" value="3" min="1" max="10" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="text-center mt-4">
+                <button type="submit" class="btn btn-primary m-1">Submit Batch</button>
+                <button type="button" class="btn btn-outline-teal m-1" id="btn-ex-batch">Run Batch Example (24 Regions, 12 Patients)</button>
+              </div>
+            </form>
+
+            <div id="batch-status" class="alert mt-4 d-none" role="alert"></div>
+          </div>
+
+          <!-- Batch Results -->
+          <div id="batch-results" class="mt-5 d-none">
+            <div class="bg-white border rounded p-4 mb-4">
+              <div class="d-flex justify-content-between align-items-center flex-wrap mb-3">
+                <h4 class="text-uppercase mb-0">Cohort Summary &amp; Downloads</h4>
+                <div class="mt-2 mt-md-0">
+                  <a id="dl-batch-zip" class="btn btn-primary btn-sm m-1" href="#">Download Full Results (.zip)</a>
+                  <a id="dl-region-csv" class="btn btn-outline-teal btn-sm m-1" href="#">Region CSV</a>
+                  <a id="dl-patient-csv" class="btn btn-outline-teal btn-sm m-1" href="#">Patient CSV</a>
+                </div>
+              </div>
+              <div id="batch-kpis" class="row text-center"></div>
+            </div>
+
+            <ul class="nav nav-tabs mb-3" id="batchResultTabs" role="tablist">
+              <li class="nav-item"><a class="nav-link active" data-toggle="tab" href="#sub-nb" role="tab">Tissue Neighborhood (Fig. 3)</a></li>
+              <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#sub-group" role="tab">Group Comparison (Holm / BH)</a></li>
+              <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#sub-surv" role="tab">Exploratory Survival (Cox / CV)</a></li>
+              <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#sub-rel" role="tab">Repeatability &amp; Patient Table</a></li>
+            </ul>
+
+            <div class="tab-content bg-white border rounded p-4">
+              <div class="tab-pane fade show active" id="sub-nb" role="tabpanel">
+                <div class="d-flex justify-content-between align-items-center flex-wrap mb-3">
+                  <h5 class="mb-0">3&times;3 Directed Tissue Neighborhood Excess (95% Patient-Bootstrap CI)</h5>
+                  <a id="dl-nb-csv" class="btn btn-outline-teal btn-sm" href="#">Download Neighborhood CSV</a>
+                </div>
+                <div class="text-center mb-3"><img id="img-nb" class="img-fluid rounded border" alt="Neighborhood heatmap" /></div>
+                <div id="tbl-nb" class="table-responsive table-box border rounded"></div>
+              </div>
+
+              <div class="tab-pane fade" id="sub-group" role="tabpanel">
+                <div class="d-flex justify-content-between align-items-center flex-wrap mb-3">
+                  <h5 class="mb-0">Patient-Level Group Comparison (Wilcoxon / Kruskal, Holm &amp; BH)</h5>
+                  <a id="dl-group-csv" class="btn btn-outline-teal btn-sm" href="#">Download Group CSV</a>
+                </div>
+                <div id="group-empty" class="alert alert-warning d-none">Upload a manifest with a <code>group</code> column (&ge;2 groups with &ge;2 patients each) to enable group comparisons.</div>
+                <div class="text-center mb-3"><img id="img-group" class="img-fluid rounded border" alt="Group comparison plot" /></div>
+                <div id="tbl-group" class="table-responsive table-box border rounded"></div>
+              </div>
+
+              <div class="tab-pane fade" id="sub-surv" role="tabpanel">
+                <div class="d-flex justify-content-between align-items-center flex-wrap mb-3">
+                  <h5 class="mb-0">Exploratory Patient-Level Survival Analysis (Cox PH + 5-Fold CV C-Index)</h5>
+                  <a id="dl-surv-csv" class="btn btn-outline-teal btn-sm" href="#">Download Survival CSV</a>
+                </div>
+                <div id="surv-empty" class="alert alert-warning d-none">Upload a manifest with <code>time</code> and <code>event</code> columns (&ge;10 patients, &ge;5 events) to enable exploratory survival analysis.</div>
+                <div class="text-center mb-3"><img id="img-surv" class="img-fluid rounded border" alt="Survival forest plot" /></div>
+                <div id="tbl-surv" class="table-responsive table-box border rounded"></div>
+              </div>
+
+              <div class="tab-pane fade" id="sub-rel" role="tabpanel">
+                <div class="d-flex justify-content-between align-items-center flex-wrap mb-3">
+                  <h5 class="mb-0">Within-Patient Repeatability (ICC &amp; Mean Reliability)</h5>
+                  <a id="dl-rel-csv" class="btn btn-outline-teal btn-sm" href="#">Download Reliability CSV</a>
+                </div>
+                <div id="tbl-rel" class="table-responsive table-box border rounded mb-4"></div>
+                <h5>Aggregated Patient-Level Features (Preview)</h5>
+                <div id="tbl-patient" class="table-responsive table-box border rounded"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Documentation: All 27 Descriptors & Input Guide -->
+  <section class="py-5 bg-white border-top" id="descriptors">
+    <div class="container py-4">
+      <h2 class="text-uppercase text-center mb-4">All 27 Descriptors &amp; Input Guide</h2>
+      <p class="text-center text-muted mb-4">
+        Every descriptor family from the manuscript is unified below. Broken or undocumented prototype options (<code>I_cross</code>, <code>K_scaled</code>, <code>K_local</code>, <code>K_cross_local</code>) have been retired.
+      </p>
+
+      <div class="table-responsive mb-5">
+        <table class="table table-bordered table-sm">
+          <thead class="thead-light">
+            <tr><th>Family</th><th>Descriptors (27 Total)</th><th>Implementation Details</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Cumulative pair counts (6)</td><td>Ripley's <em>K</em>, <em>L</em>, Directional <em>K</em>, Cross-type <em>K</em>, Cross-type <em>L</em>, Mark-weighted <em>K</em></td><td>Aspect-ratio-preserving normalization; <code>K_sector</code> honors <code>begin</code>/<code>end</code> degrees; <code>K_mark</code> uses 4th numeric column.</td></tr>
+            <tr><td>Nearest neighbor &amp; empty space (6)</td><td><em>G</em>, <em>F</em>, <em>J</em>, Cross-type <em>G</em>, Cross-type <em>F</em>, Cross-type <em>J</em></td><td>Cross-type <em>G</em> and <em>J</em> support all 6 directed pairs; <code>F_cross</code> returns target empty-space curves.</td></tr>
+            <tr><td>Distance-specific pair intensity (3)</td><td>PCF, Cross-type PCF (6 directed pairs), Mark Connection Function</td><td>MCF uses seeded subsampling (<code>seed=20261128</code>) up to 1,000 cells per type.</td></tr>
+            <tr><td>Grid autocorrelation (5)</td><td>Moran's <em>I</em>, Geary's <em>C</em>, Lee's <em>L</em>, Quadrat count test (VMR &amp; &chi;&sup2;), Join count</td><td>20&times;20 grid with queen adjacency; Join count exports all 12 <code>JC.pp/pq/qq/total</code> columns.</td></tr>
+            <tr><td>Grid overlap &amp; aggregation (6)</td><td>Tanimoto (Jaccard), Dice&ndash;S&oslash;rensen, Morisita&ndash;Horn, Clark&ndash;Evans, Bhattacharyya, Cosine similarity</td><td>Tile-aligned Bhattacharyya (<code>sum(sqrt(p_i q_i))</code>); Clark&ndash;Evans with Donnelly edge correction.</td></tr>
+            <tr><td>Topological data analysis (1)</td><td>Witness-complex persistent homology (<em>H</em><sub>0</sub> &amp; <em>H</em><sub>1</sub>)</td><td><code>GUDHI</code> relaxed witness complex (<code>seed=2026</code>, 10 draws, open <em>H</em><sub>1</sub> capped at &alpha;&sup2;=0.1) across 3 ordered pairs.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="row">
+        <div class="col-md-6 mb-3">
+          <div class="card h-100 border">
+            <div class="card-body">
+              <h5 class="card-title text-teal font-weight-bold">Region CSV Format</h5>
+              <ul class="small mb-0 pl-3">
+                <li><strong>3 columns:</strong> <code>x, y, type</code> (labels matching <code>tumor</code>/<code>basal</code>, <code>stroma*</code>, <code>immune</code>/<code>lymphocyte</code> are standardized automatically).</li>
+                <li><strong>4 columns (optional):</strong> <code>x, y, type, mark</code> with numeric <code>mark</code> (e.g., nuclear area) for <code>K_mark</code>.</li>
+                <li><strong>Upstream segmentation tools:</strong> HoVer-Net, CellViT, TIAToolbox, QuPath (H&amp;E), or MCMICRO (multiplexed imaging).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-6 mb-3">
+          <div class="card h-100 border">
+            <div class="card-body">
+              <h5 class="card-title text-teal font-weight-bold">Optional Batch Manifest CSV</h5>
+              <ul class="small mb-0 pl-3">
+                <li><strong>Required key:</strong> <code>region_file</code> (exact CSV filename inside the batch ZIP or file selection).</li>
+                <li><strong>Hierarchy:</strong> <code>patient_id</code>, <code>slide_id</code> (two-stage averaging &amp; ICC repeatability).</li>
+                <li><strong>Group comparison:</strong> <code>group</code> (2+ groups with &ge;2 patients each).</li>
+                <li><strong>Exploratory survival:</strong> <code>time</code> (&gt;0), <code>event</code> (0/1), plus optional covariates <code>age</code>, <code>stage</code>.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Contact Section (Original Grayscale bg-black) -->
+  <section class="contact-section bg-black" id="contact">
+    <div class="container">
+      <h2 class="text-uppercase my-5 text-center text-white">Contact Us</h2>
+      <div class="row">
+        <div class="col-md-4 mb-3 mb-md-0">
+          <div class="card py-4 h-100">
+            <div class="card-body text-center">
+              <i class="fas fa-envelope text-primary mb-2"></i>
+              <h4 class="text-uppercase m-0">Email</h4>
+              <hr class="my-4" />
+              <div class="small text-black-50"><a href="mailto:qiwei.li@utdallas.edu">qiwei.li@utdallas.edu</a></div>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-4 mb-3 mb-md-0">
+          <div class="card py-4 h-100">
+            <div class="card-body text-center">
+              <i class="fas fa-globe text-primary mb-2"></i>
+              <h4 class="text-uppercase m-0">Website</h4>
+              <hr class="my-4" />
+              <div class="small text-black-50"><a href="https://sites.google.com/site/liqiwei2000" target="_blank" rel="noopener">Dr. Qiwei Li's Lab</a></div>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-4 mb-3 mb-md-0">
+          <div class="card py-4 h-100">
+            <div class="card-body text-center">
+              <i class="fas fa-map-marked-alt text-primary mb-2"></i>
+              <h4 class="text-uppercase m-0">Address</h4>
+              <hr class="my-4" />
+              <div class="small text-black-50">
+                Department of Mathematical Sciences<br />
+                The University of Texas at Dallas<br />
+                800 W. Campbell Road<br />
+                Richardson, TX 75080, United States
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer bg-black small text-center text-white-50">
+    <div class="container">Copyright &copy; Dr. Qiwei Li's Lab 2026</div>
+  </footer>
+
+  <script src="https://code.jquery.com/jquery-3.5.1.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

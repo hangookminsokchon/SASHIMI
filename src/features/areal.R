@@ -1,288 +1,155 @@
-# Description: Compute a suite of scalar spatial statistics (grid-based) 
-#   for Tumor (T), Stromal (S), and Lymphocyte/Immune (L) point patterns.
-#
-# Dependencies: spatstat, spdep, dispRity, dplyr
-#
-# All functions use a fixed 20×20 grid and Queen‐type adjacency.
-#
-# List of areal feature indexes
-# Autocorrelation indexes
-# Moran's I
-# Morisita-Horn
-# Lee's L
-# Geary's C
-# Bhattacharyya Coefficient
-# Clark-Evans aggregation index
-# Joint Count Statistics(VMR, Chi-square)
-# Jaccard index
-# Dice-Sorensen index
-# Cosine similiarity 
-
+# Description: Compute all 45 scalar spatial statistics (20x20 grid & Clark-Evans)
+#   for Tumor (T), Stromal (S), and Lymphocyte/Immune (I) point patterns.
+#   Includes tile-aligned Bhattacharyya and all 12 queen join-count columns.
+# Dependencies: spatstat, spdep, ape, dplyr
 #-------------------------------------------------------------------------------
 
-library(spatstat)        # ppp, quadratcount, superimpose, clarkevans
-library(spdep)           # cell2nb, nb2mat, nb2listw, Moran.I, lee.test, geary.test
-library(dispRity)        # bhatt.coeff
-library(dplyr)           # tapply, etc.
-
-#-------------------------------------------------------------------------------
-#' Moran's I for Tumor, Stroma, and Immune
-#'
-#' Compute Moran's I observed statistic on quadrat counts for three point patterns.
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return A 1-row `data.frame` with columns `MI.T`, `MI.S`, `MI.I`.
-#' @examples
-#' moran_I(tumor_ppp, stroma_ppp, lymph_ppp)
-moran_I <- function(T, S, L) {
-  # build queen‐adjacency weight matrix for 20×20 grid
-  nb     <- cell2nb(20, 20, type = "queen")
-  weight <- nb2mat(nb, style = "B", zero.policy = TRUE)
-  
-  # extract observed Moran's I
-  mi_t <- Moran.I(as.vector(quadratcount(T, 20, 20)), weight)$observed
-  mi_s <- Moran.I(as.vector(quadratcount(S, 20, 20)), weight)$observed
-  mi_l <- Moran.I(as.vector(quadratcount(L, 20, 20)), weight)$observed
-  
-  data.frame(MI.T = mi_t, MI.S = mi_s, MI.I = mi_l)
+safe_num <- function(expr) {
+  tryCatch({
+    val <- as.numeric(expr)
+    if (length(val) == 0 || !is.finite(val[1])) NA_real_ else val[1]
+  }, error = function(e) NA_real_)
 }
 
-#-------------------------------------------------------------------------------
-#' Morisita–Horn Index for Pairwise Patterns
-#'
-#' Compute the Morisita–Horn similarity index between each pair of quadrat counts.
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return A 1-row `data.frame` with `MH.TS`, `MH.TI`, `MH.IS`.
-#' @examples
-#' morisita_horn(tumor_ppp, stroma_ppp, lymph_ppp)
+#' Moran's I for Tumor, Stroma, and Immune
+moran_I <- function(T, S, L) {
+  nb     <- cell2nb(20, 20, type = "queen")
+  weight <- nb2mat(nb, style = "B", zero.policy = TRUE)
+  calc <- function(pp) {
+    v <- as.vector(quadratcount(pp, 20, 20))
+    if (sum(v) == 0 || var(v) == 0) return(NA_real_)
+    safe_num(ape::Moran.I(v, weight)$observed)
+  }
+  data.frame(MI.T = calc(T), MI.S = calc(S), MI.I = calc(L))
+}
+
+#' Morisita-Horn Index for Pairwise Patterns
 morisita_horn <- function(T, S, L) {
-  # helper to get flattened counts vector
   get_counts <- function(x) {
     m <- if (inherits(x, "ppp")) quadratcount(x, 20, 20) else x
     as.vector(as.table(m))
   }
   compute_mh <- function(x, y) {
+    if (sum(x) == 0 || sum(y) == 0) return(NA_real_)
     p1 <- x / sum(x); p2 <- y / sum(y)
-    2 * sum(p1 * p2) / (sum(p1^2) + sum(p2^2))
+    denom <- sum(p1^2) + sum(p2^2)
+    if (denom == 0) return(NA_real_)
+    2 * sum(p1 * p2) / denom
   }
-  
   cts_T <- get_counts(T); cts_S <- get_counts(S); cts_L <- get_counts(L)
-  mh_ts <- compute_mh(cts_T, cts_S)
-  mh_ti <- compute_mh(cts_T, cts_L)
-  mh_is <- compute_mh(cts_L, cts_S)
-  
-  data.frame(MH.TS = mh_ts, MH.TI = mh_ti, MH.IS = mh_is)
+  data.frame(
+    MH.TS = compute_mh(cts_T, cts_S),
+    MH.TI = compute_mh(cts_T, cts_L),
+    MH.IS = compute_mh(cts_L, cts_S)
+  )
 }
 
-#-------------------------------------------------------------------------------
-#' Lee's L Cross‐Type Autocorrelation
-#'
-#' Compute Lee’s L statistic for each pair of patterns.
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return A 1-row `data.frame` with `Lee.TI`, `Lee.TS`, `Lee.IS`.
-#' @examples
-#' lee_L(tumor_ppp, stroma_ppp, lymph_ppp)
+#' Lee's L Cross-Type Spatial Association
 lee_L <- function(T, S, L) {
-  nb  <- cell2nb(20, 20, type = "queen")
-  lw  <- nb2listw(nb, style = "W", zero.policy = TRUE)
-  
-  # flatten counts then apply lee.test
+  nb <- cell2nb(20, 20, type = "queen")
+  lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
   vT <- as.vector(quadratcount(T, 20, 20))
   vS <- as.vector(quadratcount(S, 20, 20))
   vL <- as.vector(quadratcount(L, 20, 20))
-  
-  l_ti <- lee.test(vT, vL, listw = lw)$estimate[1]
-  l_ts <- lee.test(vT, vS, listw = lw)$estimate[1]
-  l_is <- lee.test(vL, vS, listw = lw)$estimate[1]
-  
-  data.frame(Lee.TI = l_ti, Lee.TS = l_ts, Lee.IS = l_is)
+  calc <- function(a, b) {
+    if (sum(a) == 0 || sum(b) == 0 || var(a) == 0 || var(b) == 0) return(NA_real_)
+    safe_num(lee.test(a, b, listw = lw, zero.policy = TRUE)$estimate[1])
+  }
+  data.frame(Lee.TI = calc(vT, vL), Lee.TS = calc(vT, vS), Lee.IS = calc(vL, vS))
 }
 
-#-------------------------------------------------------------------------------
 #' Geary's C for Each Pattern
-#'
-#' Compute Geary's C statistic on quadrat counts.
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return A 1-row `data.frame` with `GearyC.T`, `GearyC.S`, `GearyC.I`.
-#' @examples
-#' geary_C(tumor_ppp, stroma_ppp, lymph_ppp)
 geary_C <- function(T, S, L) {
   nb <- cell2nb(20, 20, type = "queen")
   lw <- nb2listw(nb, style = "C", zero.policy = TRUE)
-  
   vT <- as.vector(quadratcount(T, 20, 20))
   vS <- as.vector(quadratcount(S, 20, 20))
   vL <- as.vector(quadratcount(L, 20, 20))
-  
-  gc_t <- geary.test(vT, listw = lw)$estimate[1]
-  gc_s <- geary.test(vS, listw = lw)$estimate[1]
-  gc_l <- geary.test(vL, listw = lw)$estimate[1]
-  
-  data.frame(GearyC.T = gc_t, GearyC.S = gc_s, GearyC.I = gc_l)
+  calc <- function(v) {
+    if (sum(v) == 0 || var(v) == 0) return(NA_real_)
+    safe_num(geary.test(v, listw = lw, zero.policy = TRUE)$estimate[1])
+  }
+  data.frame(GearyC.T = calc(vT), GearyC.S = calc(vS), GearyC.I = calc(vL))
 }
 
-#-------------------------------------------------------------------------------
-#' Bhattacharyya Coefficient Between Patterns
-#'
-#' Compute pairwise Bhattacharyya coefficient on flattened quadrat counts.
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return A 1-row `data.frame` with `BC.TS`, `BC.TI`, `BC.IS`.
-#' @examples
-#' bhattacharyya(tumor_ppp, stroma_ppp, lymph_ppp)
+#' Tile-Aligned Bhattacharyya Coefficient Between Patterns
 bhattacharyya <- function(T, S, L) {
   get_vec <- function(x) {
     v <- if (inherits(x, "ppp")) as.vector(quadratcount(x, 20, 20)) else as.numeric(x)
     as.numeric(v)
   }
   vT <- get_vec(T); vS <- get_vec(S); vL <- get_vec(L)
-  
-  bc_ts <- bhatt.coeff(vT, vS)
-  bc_ti <- bhatt.coeff(vT, vL)
-  bc_is <- bhatt.coeff(vL, vS)
-  
-  data.frame(BC.TS = bc_ts, BC.TI = bc_ti, BC.IS = bc_is)
+  bc_tiles <- function(a, b) {
+    stopifnot(length(a) == length(b))
+    if (sum(a) == 0 || sum(b) == 0) return(NA_real_)
+    sum(sqrt((a / sum(a)) * (b / sum(b))))
+  }
+  data.frame(
+    BC.TS = bc_tiles(vT, vS),
+    BC.TI = bc_tiles(vT, vL),
+    BC.IS = bc_tiles(vL, vS)
+  )
 }
 
-#-------------------------------------------------------------------------------
-#' Clark–Evans Nearest‐Neighbor Index
-#'
-#' Compute Clark–Evans R (Donnelly correction) for each pattern.
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return A 1-row `data.frame` with `CE.T`, `CE.S`, `CE.I`.
-#' @examples
-#' clark_evans(tumor_ppp, stroma_ppp, lymph_ppp)
+#' Clark-Evans Nearest-Neighbor Aggregation Index (Donnelly correction)
 clark_evans <- function(T, S, L) {
-  
-  CE.T <- clarkevans(T, correction = "Donnelly")
-  CE.S <- clarkevans(S, correction = "Donnelly")
-  CE.I <- clarkevans(L, correction = "Donnelly")
-  
-  data.frame(CE.T = CE.T, CE.S = CE.S, CE.I = CE.I)
+  calc <- function(pp) {
+    if (npoints(pp) < 2) return(NA_real_)
+    safe_num(clarkevans(pp, correction = "Donnelly"))
+  }
+  data.frame(CE.T = calc(T), CE.S = calc(S), CE.I = calc(L))
 }
 
-#-------------------------------------------------------------------------------
-#' Quadrat Count: VMR & Chi‐Square
-#'
-#' Compute Variance‐to‐Mean Ratio and Chi‐Square statistic on quadrat counts.
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return A 1-row `data.frame` with six columns:
-#'   `T.VMR`, `T.ChiSq`, `S.VMR`, `S.ChiSq`, `L.VMR`, `L.ChiSq`.
-#' @examples
-#' quadrat_scalar_stats(tumor_ppp, stroma_ppp, lymph_ppp)
+#' Quadrat Count: VMR & Chi-Square
 quadrat_scalar_stats <- function(T, S, L) {
   compute_stats <- function(ppp_obj) {
-    counts <- as.vector(quadratcount(ppp_obj, 20, 20) %>% as.table())
-    m <- mean(counts); v <- var(counts)
-    vmr    <- v / m
+    counts <- as.vector(as.table(quadratcount(ppp_obj, 20, 20)))
+    m <- mean(counts)
+    if (!is.finite(m) || m <= 0) return(c(VMR = NA_real_, ChiSq = NA_real_))
+    v <- var(counts)
+    vmr <- v / m
     expect <- rep(m, length(counts))
     chi_sq <- sum((counts - expect)^2 / expect)
     c(VMR = vmr, ChiSq = chi_sq)
   }
-  
   sT <- compute_stats(T); sS <- compute_stats(S); sL <- compute_stats(L)
   data.frame(
-    T.VMR   = sT["VMR"],   T.ChiSq = sT["ChiSq"],
-    S.VMR   = sS["VMR"],   S.ChiSq = sS["ChiSq"],
-    L.VMR   = sL["VMR"],   L.ChiSq = sL["ChiSq"]
+    T.VMR = unname(sT["VMR"]), T.ChiSq = unname(sT["ChiSq"]),
+    S.VMR = unname(sS["VMR"]), S.ChiSq = unname(sS["ChiSq"]),
+    L.VMR = unname(sL["VMR"]), L.ChiSq = unname(sL["ChiSq"])
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Grid‐Wise Join Count Statistic
-#'
-#' Compute join counts for each pair of majority‐label cells in a 20×20 grid.
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return A 1-row `data.frame` with `JC.TS`, `JC.TI`, `JC.IS`.
-#' @examples
-#' join_count_stats(tumor_ppp, stroma_ppp, lymph_ppp)
+#' Grid-Wise Join Count Statistic (queen adjacency, all 12 outputs)
 join_count_stats <- function(T, S, L) {
-  # label and merge
-  marks(T) <- factor("T", levels = c("T","S","L"))
-  marks(S) <- factor("S", levels = c("T","S","L"))
-  marks(L) <- factor("L", levels = c("T","S","L"))
-  all_ppp   <- superimpose(T, S, L, W = T$window)
-  
-  # grid‐wise majority label
-  Q      <- quadratcount(all_ppp, 20, 20)
-  labels <- apply(as.matrix(Q), 1:2, function(cell) {
-    if (sum(cell)==0) return(NA)
-    c("T","S","L")[which.max(cell)]
-  }) 
-  fac <- factor(as.vector(labels), levels = c("T","S","L"))
-  
-  # adjacency
-  nb     <- cell2nb(20,20, type="queen")
-  wmat   <- nb2mat(nb, style="B", zero.policy=TRUE)
-  
-  # count joins
-  join_count <- function(lbl1, lbl2) {
-    sum(sapply(seq_along(fac), function(i) {
-      nei <- which(wmat[i,]==1)
-      sum(fac[i]==lbl1 & fac[nei]==lbl2, na.rm=TRUE)
-    }))
+  nb   <- cell2nb(20, 20, type = "queen")
+  wmat <- nb2mat(nb, style = "B", zero.policy = TRUE)
+  join_counts <- function(X, type) {
+    b  <- as.numeric(as.vector(quadratcount(X, 20, 20)) > 0)
+    jc <- c(
+      pp = sum(wmat * outer(b, b)) / 2,
+      pq = sum(wmat * outer(b, b, function(u, v) (u - v)^2)) / 2,
+      qq = sum(wmat * outer(1 - b, 1 - b)) / 2
+    )
+    jc <- c(jc, total = sum(jc))
+    setNames(as.list(jc), paste0("JC.", names(jc), ".", type))
   }
-  
-  data.frame(
-    JC.TS = join_count("T","S"),
-    JC.TI = join_count("T","L"),
-    JC.IS = join_count("L","S")
-  )
+  data.frame(join_counts(T, "T"), join_counts(S, "S"), join_counts(L, "I"))
 }
 
-#-------------------------------------------------------------------------------
-#' Jaccard Index (mask out zero counts)
-#'
-#' Compute the generalized Jaccard similarity between each pair of point patterns
-#' based on their 20×20 quadrat‐count vectors, ignoring cells where both counts are zero.
-#'
-#' J(A,B) = ⟨A,B⟩ / (‖A‖² + ‖B‖² − ⟨A,B⟩)
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return 1‐row `data.frame` with `Jaccard.TS`, `Jaccard.TI`, `Jaccard.IS`
-#-------------------------------------------------------------------------------
+#' Generalized Jaccard (Tanimoto) Index
 jaccard_index <- function(T, S, L) {
-  # helper: flatten 20×20 quadrat counts
-  get_vec <- function(pp) {
-    as.vector(as.table(quadratcount(pp, nx = 20, ny = 20)))
-  }
-  
+  get_vec <- function(pp) as.vector(as.table(quadratcount(pp, nx = 20, ny = 20)))
   vT <- get_vec(T); vS <- get_vec(S); vL <- get_vec(L)
-  
   calc_jaccard <- function(a, b) {
-    # mask out cells where both are zero
     idx <- which(a > 0 | b > 0)
+    if (length(idx) == 0) return(NA_real_)
     a <- a[idx]; b <- b[idx]
-    dot   <- sum(a * b)
+    dot <- sum(a * b)
     denom <- sum(a^2) + sum(b^2) - dot
     if (denom == 0) return(NA_real_)
     dot / denom
   }
-  
   data.frame(
     Jaccard.TS = calc_jaccard(vT, vS),
     Jaccard.TI = calc_jaccard(vT, vL),
@@ -290,35 +157,18 @@ jaccard_index <- function(T, S, L) {
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Dice–Sørensen Index (mask out zero counts)
-#'
-#' Compute the Dice (Sørensen) similarity between each pair of point patterns
-#' based on their 20×20 quadrat‐count vectors, ignoring cells where both counts are zero.
-#'
-#' D(A,B) = 2⟨A,B⟩ / (‖A‖² + ‖B‖²)
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return 1‐row `data.frame` with `Dice.TS`, `Dice.TI`, `Dice.IS`
-#-------------------------------------------------------------------------------
+#' Dice-Sorensen Index
 dice_sorensen_index <- function(T, S, L) {
-  get_vec <- function(pp) {
-    as.vector(as.table(quadratcount(pp, nx = 20, ny = 20)))
-  }
-  
+  get_vec <- function(pp) as.vector(as.table(quadratcount(pp, nx = 20, ny = 20)))
   vT <- get_vec(T); vS <- get_vec(S); vL <- get_vec(L)
-  
   calc_dice <- function(a, b) {
     idx <- which(a > 0 | b > 0)
+    if (length(idx) == 0) return(NA_real_)
     a <- a[idx]; b <- b[idx]
-    num   <- 2 * sum(a * b)
     denom <- sum(a^2) + sum(b^2)
     if (denom == 0) return(NA_real_)
-    num / denom
+    2 * sum(a * b) / denom
   }
-  
   data.frame(
     Dice.TS = calc_dice(vT, vS),
     Dice.TI = calc_dice(vT, vL),
@@ -326,52 +176,21 @@ dice_sorensen_index <- function(T, S, L) {
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Cosine Similarity (mask out zero counts)
-#'
-#' Compute the cosine similarity between each pair of point patterns
-#' based on their 20×20 quadrat‐count vectors, ignoring cells where both counts are zero.
-#'
-#' Cosine(A,B) = ⟨A,B⟩ / (‖A‖ · ‖B‖)
-#'
-#' @param T A `ppp` object of tumor points.
-#' @param S A `ppp` object of stromal points.
-#' @param L A `ppp` object of lymphocyte/immune points.
-#' @return 1‐row `data.frame` with `Cosine.TS`, `Cosine.TI`, `Cosine.IS`
-#-------------------------------------------------------------------------------
+#' Cosine Similarity
 cosine_similarity <- function(T, S, L) {
-  get_vec <- function(pp) {
-    as.vector(as.table(quadratcount(pp, nx = 20, ny = 20)))
-  }
-  
+  get_vec <- function(pp) as.vector(as.table(quadratcount(pp, nx = 20, ny = 20)))
   vT <- get_vec(T); vS <- get_vec(S); vL <- get_vec(L)
-  
   calc_cosine <- function(a, b) {
     idx <- which(a > 0 | b > 0)
+    if (length(idx) == 0) return(NA_real_)
     a <- a[idx]; b <- b[idx]
-    dot <- sum(a * b)
-    na  <- sqrt(sum(a^2))
-    nb  <- sqrt(sum(b^2))
+    na <- sqrt(sum(a^2)); nb <- sqrt(sum(b^2))
     if (na == 0 || nb == 0) return(NA_real_)
-    dot / (na * nb)
+    sum(a * b) / (na * nb)
   }
-  
   data.frame(
     Cosine.TS = calc_cosine(vT, vS),
     Cosine.TI = calc_cosine(vT, vL),
     Cosine.IS = calc_cosine(vL, vS)
   )
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

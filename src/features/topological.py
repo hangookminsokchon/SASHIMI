@@ -9,6 +9,10 @@ List of topological features
 
 - Witness Complex
     - Tumor-Immune, Tumor-Stromal, Immune-Stroaml pairs
+
+Witness complex draws are seeded and averaged: TopoFeature(seed, n_draws,
+open_bars). TopoFeature(seed=None, n_draws=1, open_bars='exclude') gives the
+earlier unseeded single draw with open H1 bars dropped.
 """
 #-------------------------------------------------------------------------------
 import pandas as pd                             # Dataframe manipulation
@@ -20,10 +24,42 @@ from scipy.stats import gaussian_kde            # Gaussian KDE for type assign
 from scipy import ndimage                       # 
 from scipy.ndimage import distance_transform_bf # 
 #-------------------------------------------------------------------------------
+# Witness complex defaults (TopoFeature arguments)
+WITNESS_SEED = 2026             # fixed seed for the landmark/witness draws
+WITNESS_N_DRAWS = 10            # summaries are averaged over this many draws
+WITNESS_OPEN_BARS = 'cap'       # H1 bars still open at the cap: 'cap' or 'exclude'
+WITNESS_MAX_ALPHA_SQUARE = 0.1  # filtration cap (squared coordinate units)
+#-------------------------------------------------------------------------------
 
 class TopoFeature:
     # Constructor
-    def __init__(self):
+    def __init__(self, seed=WITNESS_SEED, n_draws=WITNESS_N_DRAWS, open_bars=WITNESS_OPEN_BARS):
+        """
+        Parameters (witness complex only; the cubical complex is unchanged):
+        -----------
+        seed : int or None
+            Seed for the landmark/witness draws. Each ordered pair starts a new
+            numpy Generator with this seed, so its output depends only on the
+            input rows and these arguments. None uses GUDHI's unseeded sampler.
+        n_draws : int
+            Independent landmark/witness draws per pair. Each summary is the mean
+            over the draws in which it is defined (NaN if none); counts are means
+            over all draws. n_draws=1 returns the single-draw values.
+        open_bars : {'cap', 'exclude'}
+            H1 intervals still open at the filtration cap (max_alpha_square).
+            'cap' keeps them with death = max_alpha_square, so their lifetime is
+            censored at the cap; 'exclude' drops them. Infinite H0 intervals are
+            handled by exclude_infinite, as before.
+        """
+        if open_bars not in ('cap', 'exclude'):
+            raise ValueError("open_bars must be 'cap' or 'exclude'")
+        if n_draws < 1 or int(n_draws) != n_draws:
+            raise ValueError('n_draws must be a positive integer')
+        self.seed = seed
+        self.n_draws = int(n_draws)
+        self.open_bars = open_bars
+        # Draws (out of n_draws) in which each witness output was defined, last export
+        self.witness_draws_defined = {}
         # Cell types
         self.ordered_celltype = ['immune', 'stromal', 'tumor']
         # Colors by cell types
@@ -35,10 +71,10 @@ class TopoFeature:
             ('immune', 'stromal')
         ]
         
-    # Read in raw data, assigns the cell types
+    # Read in raw data, assign a new general column names and return points coordinates and labels, separately
     def read_img(self, img_dir):
         """
-        Read the raw image and convert them into labeled point pattern data
+        Read the raw image and convert them into two 
         
         Parameters:
         -----------
@@ -158,9 +194,9 @@ class TopoFeature:
         return [cubical_complex, diag]
     
     
-    def compute_witness_complex_pair(self, points, labels, cell_type1, cell_type2):
+    def compute_witness_complex_pair(self, points, labels, cell_type1, cell_type2, rng=None):
         """
-        Compute witness complex for a specific cell type pair
+        Compute witness complex for a specific cell type pair (one draw)
         
         Parameters:
         -----------
@@ -170,6 +206,9 @@ class TopoFeature:
             Cell type labels
         cell_type1, cell_type2 : str
             Cell types to compare (landmarks and witnesses)
+        rng : np.random.Generator, optional
+            Generator for this draw; if None, a new Generator seeded with
+            self.seed (GUDHI's unseeded sampler if self.seed is None)
 
         Returns:
         --------
@@ -196,12 +235,20 @@ class TopoFeature:
         nb_points = min(nb_points, len(points_type1), len(points_type2))
         nb_points = max(nb_points, 3)  # At least 3 points
         
-        max_alpha_square = 0.1
+        max_alpha_square = WITNESS_MAX_ALPHA_SQUARE
         limit_dimension = 2
         
-        # Sample landmarks and witnesses
-        landmarks = gudhi.subsampling.pick_n_random_points(points=points_type1, nb_points=nb_points)
-        witnesses = gudhi.subsampling.pick_n_random_points(points=points_type2, nb_points=nb_points)
+        # Sample landmarks and witnesses uniformly without replacement: from the
+        # given Generator, a new one seeded with self.seed, or (seed=None) GUDHI's
+        # unseeded sampler
+        if rng is None and self.seed is not None:
+            rng = np.random.default_rng(self.seed)
+        if rng is None:
+            landmarks = gudhi.subsampling.pick_n_random_points(points=points_type1, nb_points=nb_points)
+            witnesses = gudhi.subsampling.pick_n_random_points(points=points_type2, nb_points=nb_points)
+        else:
+            landmarks = points_type1[rng.choice(len(points_type1), nb_points, replace=False)]
+            witnesses = points_type2[rng.choice(len(points_type2), nb_points, replace=False)]
         
         witness_complex = gudhi.EuclideanWitnessComplex(witnesses=witnesses, landmarks=landmarks)
         simplex_tree = witness_complex.create_simplex_tree(max_alpha_square=max_alpha_square, 
@@ -211,6 +258,69 @@ class TopoFeature:
         return [witness_complex, simplex_tree, diag]
     
     
+    def apply_open_bar_policy(self, diag):
+        """
+        Open-bar policy for a witness diagram. With open_bars='cap', H1 (and
+        higher) intervals still open at the cap get death = max_alpha_square;
+        H0 intervals are returned unchanged.
+        """
+        if self.open_bars == 'exclude':
+            return diag
+        return [(dim, (birth, WITNESS_MAX_ALPHA_SQUARE if dim >= 1 and np.isinf(death) else death))
+                for dim, (birth, death) in diag]
+
+
+    def compute_witness_stats_pair(self, points, labels, cell_type1, cell_type2, prefix,
+                                   dimensions=None, exclude_infinite=True):
+        """
+        Witness complex summaries for one ordered pair, averaged over n_draws draws
+
+        Parameters:
+        -----------
+        points, labels, cell_type1, cell_type2 :
+            As in compute_witness_complex_pair
+        prefix : str
+            Prefix for column names
+        dimensions : list or None
+            None pools all dimensions (compute_all_features); a list such as
+            [0, 1] gives '<prefix>_h<dim>_...' summaries per dimension
+        exclude_infinite : bool
+            Passed to extract_persistence_stats
+
+        Returns:
+        --------
+        stats : dict
+            Same keys as extract_persistence_stats. Each value is the mean over
+            the draws in which it is defined (NaN if none); counts are means over
+            all draws. self.witness_draws_defined records the number of draws.
+        """
+        rng = None if self.seed is None else np.random.default_rng(self.seed)
+        draws = []
+        for _ in range(self.n_draws):
+            _, _, diag = self.compute_witness_complex_pair(points, labels, cell_type1, cell_type2, rng=rng)
+            diag = self.apply_open_bar_policy(diag)
+            if dimensions is None:
+                draws.append(self.extract_persistence_stats(diag, prefix=prefix,
+                                                            exclude_infinite=exclude_infinite))
+                continue
+            stats = {}
+            for dim in dimensions:
+                dim_diag = [(d, interval) for d, interval in diag if d == dim]
+                stats.update(self.extract_persistence_stats(dim_diag, prefix=f'{prefix}_h{dim}',
+                                                            exclude_infinite=exclude_infinite))
+            draws.append(stats)
+
+        stats = {}
+        for key in draws[0]:
+            values = [draw[key] for draw in draws if not np.isnan(draw[key])]
+            self.witness_draws_defined[key] = len(values)
+            if len(draws) == 1:
+                stats[key] = draws[0][key]
+            else:
+                stats[key] = np.mean(values) if values else np.nan
+        return stats
+
+
     def extract_persistence_stats(self, diag, prefix='', exclude_infinite=True, max_finite_value=None):
         """
         Extract summary statistics from persistence diagram
@@ -334,6 +444,7 @@ class TopoFeature:
         
         # Initialize stats dictionary
         all_stats = {}
+        self.witness_draws_defined = {}
         
         # Compute features for each cell type pair
         for cell_type1, cell_type2 in self.cell_pairs:
@@ -358,11 +469,10 @@ class TopoFeature:
                 )
                 all_stats.update(cubical_stats)
             
-            # Witness complex features
+            # Witness complex features (mean over n_draws seeded draws)
             try:
-                _, _, witness_diag = self.compute_witness_complex_pair(points, labels, cell_type1, cell_type2)
-                witness_stats = self.extract_persistence_stats(
-                    witness_diag, 
+                witness_stats = self.compute_witness_stats_pair(
+                    points, labels, cell_type1, cell_type2,
                     prefix=f'witness_{pair_name}',
                     exclude_infinite=exclude_infinite
                 )
@@ -376,6 +486,7 @@ class TopoFeature:
                     exclude_infinite=exclude_infinite
                 )
                 all_stats.update(witness_stats)
+                self.witness_draws_defined.update(dict.fromkeys(witness_stats, 0))
         
         # Convert to 1-row DataFrame
         df_features = pd.DataFrame([all_stats])
@@ -410,6 +521,7 @@ class TopoFeature:
         
         # Initialize stats dictionary
         all_stats = {}
+        self.witness_draws_defined = {}
         
         # Compute features for each cell type pair
         for cell_type1, cell_type2 in self.cell_pairs:
@@ -438,19 +550,15 @@ class TopoFeature:
                     )
                     all_stats.update(dim_stats)
             
-            # Witness complex features by dimension
+            # Witness complex features by dimension (mean over n_draws seeded draws)
             try:
-                _, _, witness_diag = self.compute_witness_complex_pair(points, labels, cell_type1, cell_type2)
-                
-                for dim in dimensions:
-                    # Filter diagram by dimension
-                    dim_diag = [(d, interval) for d, interval in witness_diag if d == dim]
-                    dim_stats = self.extract_persistence_stats(
-                        dim_diag,
-                        prefix=f'witness_{pair_name}_h{dim}',
-                        exclude_infinite=exclude_infinite
-                    )
-                    all_stats.update(dim_stats)
+                witness_stats = self.compute_witness_stats_pair(
+                    points, labels, cell_type1, cell_type2,
+                    prefix=f'witness_{pair_name}',
+                    dimensions=dimensions,
+                    exclude_infinite=exclude_infinite
+                )
+                all_stats.update(witness_stats)
             except Exception as e:
                 print(f"Error computing witness complex for {pair_name}: {e}")
                 for dim in dimensions:
@@ -460,10 +568,9 @@ class TopoFeature:
                         exclude_infinite=exclude_infinite
                     )
                     all_stats.update(dim_stats)
+                    self.witness_draws_defined.update(dict.fromkeys(dim_stats, 0))
         
         # Convert to 1-row DataFrame
         df_features = pd.DataFrame([all_stats])
         
         return df_features
-
-

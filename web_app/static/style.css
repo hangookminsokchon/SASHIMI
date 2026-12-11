@@ -1,0 +1,279 @@
+/* SASHIMI Web V2 — Start Bootstrap Grayscale v6.0.3 Faithful Theme + V2 Extensions */
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: 0.0625em;
+  font-size: 1rem;
+  color: #212529;
+}
+
+.text-teal { color: #64a19d !important; }
+.text-primary { color: #64a19d !important; }
+
+/* Buttons matching original Grayscale styling */
+.btn {
+  box-shadow: 0 0.1875rem 0.1875rem 0 rgba(0, 0, 0, 0.1) !important;
+  padding: 1.05rem 1.85rem;
+  font-family: "Varela Round", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 80%;
+  text-transform: uppercase;
+  letter-spacing: 0.15rem;
+  border: 0;
+}
+
+.btn-sm {
+  padding: 0.45rem 0.9rem;
+  font-size: 72%;
+}
+
+.btn-primary {
+  background-color: #64a19d;
+  border-color: #64a19d;
+  color: #fff;
+}
+.btn-primary:hover, .btn-primary:focus {
+  background-color: #548b87;
+  border-color: #548b87;
+  color: #fff;
+}
+.btn-primary:active {
+  background-color: #4f837f !important;
+}
+
+.btn-outline-teal {
+  background-color: #fff;
+  color: #548b87;
+  border: 1px solid #64a19d;
+}
+.btn-outline-teal:hover {
+  background-color: #64a19d;
+  color: #fff;
+}
+
+/* Navbar */
+#mainNav {
+  min-height: 3.5rem;
+  background-color: #fff;
+  transition: background-color 0.3s ease-in-out;
+}
+#mainNav .navbar-toggler {
+  font-size: 80%;
+  padding: 0.75rem;
+  color: #64a19d;
+  border: 1px solid #64a19d;
+}
+#mainNav .navbar-brand {
+  color: #000;
+  font-weight: 700;
+  padding: 0.9rem 0;
+}
+#mainNav .navbar-nav .nav-item:hover {
+  color: rgba(255, 255, 255, 0.8);
+  outline: none;
+  background-color: transparent;
+}
+@media (min-width: 992px) {
+  #mainNav {
+    padding-top: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+    background-color: transparent;
+  }
+  #mainNav .navbar-brand {
+    padding: 0.5rem 0;
+    color: rgba(255, 255, 255, 0.75);
+  }
+  #mainNav .nav-link {
+    transition: none;
+    padding: 2rem 1.3rem;
+    color: rgba(255, 255, 255, 0.65);
+  }
+  #mainNav .nav-link:hover {
+    color: rgba(255, 255, 255, 0.95);
+  }
+  #mainNav.navbar-shrink {
+    background-color: #fff;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  }
+  #mainNav.navbar-shrink .navbar-brand {
+    color: #000;
+  }
+  #mainNav.navbar-shrink .nav-link {
+    color: #000;
+    padding: 1.4rem 1.3rem 1.15rem;
+    border-bottom: 0.25rem solid transparent;
+  }
+  #mainNav.navbar-shrink .nav-link:hover {
+    color: #64a19d;
+  }
+  #mainNav.navbar-shrink .nav-link.active {
+    color: #64a19d;
+    border-bottom: 0.25rem solid #64a19d;
+  }
+}
+
+/* Masthead / Hero */
+.masthead {
+  position: relative;
+  width: 100%;
+  height: auto;
+  min-height: 36rem;
+  padding: 10rem 0;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.30) 0%, rgba(0, 0, 0, 0.70) 75%, #000000 100%),
+              url("/static/bg-hero.png");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: scroll;
+  background-size: cover;
+}
+.masthead h1 {
+  font-family: "Varela Round", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 3rem;
+  line-height: 3rem;
+  letter-spacing: 0.6rem;
+  background: linear-gradient(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.35));
+  -webkit-text-fill-color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.subtitle {
+  font-style: italic;
+  font-size: 1.15rem;
+  letter-spacing: 0.03em;
+}
+@media (min-width: 992px) {
+  .masthead {
+    height: 100vh;
+    padding: 0;
+  }
+  .masthead h1 {
+    font-size: 6.5rem;
+    line-height: 6.5rem;
+    letter-spacing: 0.8rem;
+  }
+  .subtitle {
+    font-size: 1.3rem;
+  }
+}
+
+/* About & How It Works */
+.about-section {
+  padding-top: 7rem;
+  padding-bottom: 4rem;
+  background: linear-gradient(to bottom, #000000 0%, rgba(0, 0, 0, 0.92) 75%, rgba(0, 0, 0, 0.86) 100%);
+}
+.how-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.steps {
+  color: #64a19d;
+}
+
+/* Online Analysis Section */
+.projects-section {
+  padding: 6rem 0;
+}
+.sashimi-pills .nav-link {
+  font-family: "Varela Round", sans-serif;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1rem;
+  color: #548b87;
+  border: 1px solid #64a19d;
+  margin: 0 0.35rem 0.5rem;
+  padding: 0.65rem 1.35rem;
+}
+.sashimi-pills .nav-link.active {
+  background-color: #64a19d;
+  color: #fff;
+}
+
+.analysis-card {
+  max-width: 820px;
+}
+.analysis-form-inner {
+  max-width: 680px;
+}
+.label-title {
+  display: inline-block;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.custom-file-label {
+  color: #777777;
+  letter-spacing: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-plot-box {
+  max-width: 960px;
+  margin: 0 auto;
+}
+.table-box {
+  max-height: 360px;
+  overflow: auto;
+}
+.table-box table {
+  font-size: 0.82rem;
+  margin-bottom: 0;
+  letter-spacing: normal;
+}
+.table-box th {
+  position: sticky;
+  top: 0;
+  background: #f1f5f7;
+  z-index: 1;
+}
+
+.kpi-box {
+  background: #f8f9fa;
+  border: 1px solid #dee2e6;
+  border-radius: 6px;
+  padding: 0.65rem 0.5rem;
+}
+.kpi-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: #6c757d;
+  letter-spacing: 0.05em;
+}
+.kpi-val {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #548b87;
+}
+
+/* Contact & Footer */
+.bg-black {
+  background-color: #000000 !important;
+}
+.contact-section {
+  padding-top: 4rem;
+}
+.contact-section .card {
+  border: 0;
+  border-bottom: 0.25rem solid #64a19d;
+}
+.contact-section .card h4 {
+  font-size: 0.8rem;
+  font-family: "Varela Round", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.15rem;
+}
+.contact-section .card hr {
+  border-color: #64a19d;
+  border-width: 0.25rem;
+  width: 3rem;
+}
+.contact-section a {
+  color: #64a19d;
+}
+.footer {
+  padding: 4rem 0;
+}

@@ -1,437 +1,200 @@
-# Description: Compute a suite of spatial summary statistic functions for single
-# - and cross-type analyses of Tumor, Stromal, and Immune point patterns.
-#
-# Dependencies: spatstat, spdep, dispRity, dplyr
-#
-# List of spatial summary statistics
-# K-function family:
-#   • Single-type K-function
-#     - Neighborhood K-function
-#     - Locally scaled K-function
-#     - Directional K-function
-#   • Cross-type K-function
-#     - Local Cross-type K-function
-# 
-# G-function family:
-#   • Single-type G-function
-#   • Cross-type G-function
-# 
-# L-function family:
-#   • Single-type L-function
-#   • Cross-type L-function
-# 
-# J-function family:
-#   • Single-type J-function
-#   • Cross-type J-function
-# 
-# Pair correlation function family:
-#   • Pair correlation function
-#   • Multitype pair correlation function
-# 
-# Other functions:
-#   • Marked Connection Function
-#   • Multitype I-function
+# Description: Unified spatial summary statistic functions for SASHIMI Web V2.
+#   Covers all 15 functional descriptors described in the JIIM manuscript:
+#     K_single, L_single, K_sector, K_cross, L_cross, K_mark,
+#     G_single, F_single, J_single, G_cross, F_cross, J_cross,
+#     PairCorrelation, PairCorrelation_cross, MarkConnect_cross.
+# Dependencies: spatstat.explore, spatstat.geom
 #-------------------------------------------------------------------------------
 
-library(spatstat)    # core spatial functions
+restore_rng_state <- function(old_seed) {
+  if (is.null(old_seed)) {
+    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+      rm(".Random.seed", envir = globalenv())
+    }
+  } else {
+    assign(".Random.seed", old_seed, envir = globalenv())
+  }
+}
 
-#-------------------------------------------------------------------------------
+safe_fv <- function(expr) {
+  tryCatch(expr, error = function(e) NULL)
+}
+
+build_multitype_ppp <- function(T, S, L) {
+  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L"
+  all_ppp <- superimpose(T, S, L, W = T$window)
+  ppp(all_ppp$x, all_ppp$y, window = all_ppp$window, marks = factor(all_ppp$marks))
+}
+
 #' Single-type Ripley's K-function
-#' 
-#' Compute single-type K-function for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional numeric vector of distances at which to evaluate.
-#' @return A list with `Ksingle.T`, `Ksingle.S`, `Ksingle.I` (class `fv`).
 K_single <- function(T, S, L, r = NULL) {
   list(
-    single.K.T = Kest(T, r = r, correction = "Ripley"),
-    single.K.S = Kest(S, r = r, correction = "Ripley"),
-    single.K.I = Kest(L, r = r, correction = "Ripley")
+    single.K.T = if (npoints(T) >= 3) safe_fv(spatstat.explore::Kest(T, r = r, correction = "Ripley")) else NULL,
+    single.K.S = if (npoints(S) >= 3) safe_fv(spatstat.explore::Kest(S, r = r, correction = "Ripley")) else NULL,
+    single.K.I = if (npoints(L) >= 3) safe_fv(spatstat.explore::Kest(L, r = r, correction = "Ripley")) else NULL
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Neighborhood K-function (Local K)
-#' 
-#' Compute local (neighborhood) K-function for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Numeric vector of distances.
-#' @return A list with `localK.T`, `localK.S`, `localK.I` (class `fv` or matrix).
-K_local <- function(T, S, L, r = NULL) {
-  
-  # Sample each point pattern independently
-  n_T <- npoints(T)
-  n_S <- npoints(S)
-  n_L <- npoints(L)
-  
-  # Calculate sample sizes
-  n_sample_T <- 5; n_sample_S <- 5; n_sample_L <- 5
-  
-  # Subsample each pattern
-  if (n_sample_T < n_T) {
-    sampled_indices_T <- sample(1:n_T, n_sample_T, replace = FALSE)
-    T_sampled <- T[sampled_indices_T]
-  } else {
-    T_sampled <- T 
-  }
-  
-  if (n_sample_S < n_S) {
-    sampled_indices_S <- sample(1:n_S, n_sample_S, replace = FALSE)
-    S_sampled <- S[sampled_indices_S]
-  } else {
-    S_sampled <- S
-  }
-  
-  if (n_sample_L < n_L) {
-    sampled_indices_L <- sample(1:n_L, n_sample_L, replace = FALSE)
-    L_sampled <- L[sampled_indices_L]
-  } else {
-    L_sampled <- L
-  }
-  
-  list(
-    local.K.T = localK(T_sampled, r = r),
-    local.K.S = localK(S_sampled, r = r),
-    local.K.I = localK(L_sampled, r = r)
-  )
-}
-
-#-------------------------------------------------------------------------------
-#' Locally Scaled K-function
-#' 
-#' Compute scaled K(r)/(π r^2) for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Kscaled.T`, `Kscaled.S`, `Kscaled.I` (class `fv`).
-K_scaled <- function(T, S, L, r = NULL) {
-  scale_fun <- function(X) {
-    K <- Kest(X, r = r, correction = "Ripley")
-    K$scaled <- with(K, iso / (pi * r^2))
-    K
-  }
-  list(
-    scaled.K.T = scale_fun(T),
-    scaled.K.S = scale_fun(S),
-    scaled.K.I = scale_fun(L)
-  )
-}
-
-#-------------------------------------------------------------------------------
 #' Directional K-function (Sector K)
-#' 
-#' Compute sector (directional) K-function for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Numeric vector of distances.
-#' @param sector Numeric vector length 2: start and end angles in radians.
-#' @return A list with `Ksector.T`, `Ksector.S`, `Ksector.I` (class `fv`).
-K_sector <- function(T, S, L, r = NULL, sector = c(0, pi/2)) {
+K_sector <- function(T, S, L, r = NULL, sector = NULL, begin = -30, end = 30) {
+  units <- "degrees"
+  if (!is.null(sector)) {
+    begin <- sector[1]; end <- sector[2]; units <- "radians"
+  }
   list(
-    sector.K.T = Ksector(T, r = r, sector = sector),
-    sector.K.S = Ksector(S, r = r, sector = sector),
-    sector.K.I = Ksector(L, r = r, sector = sector)
+    sector.K.T = if (npoints(T) >= 3) safe_fv(spatstat.explore::Ksector(T, begin = begin, end = end, units = units, r = r)) else NULL,
+    sector.K.S = if (npoints(S) >= 3) safe_fv(spatstat.explore::Ksector(S, begin = begin, end = end, units = units, r = r)) else NULL,
+    sector.K.I = if (npoints(L) >= 3) safe_fv(spatstat.explore::Ksector(L, begin = begin, end = end, units = units, r = r)) else NULL
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Cross-type K-function
-#' 
-#' Compute cross-type K-function between each pair of patterns.
-#' 
-#' @param T,S,L `ppp` objects; marks will be set internally.
-#' @param r Optional distances.
-#' @return A list with `Kcross.TS`, `Kcross.TI`, `Kcross.IS` (class `fv`).
+#' Cross-type K-function (symmetric pairs)
 K_cross <- function(T, S, L, r = NULL) {
-  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L" # impose marks to point pattern
-  all_ppp <- superimpose(T, S, L, W = T$window) # merges the point pattern into one
-  all_ppp <- ppp(all_ppp$x, all_ppp$y, window = all_ppp$window,
-                 marks = factor(all_ppp$marks)) 
+  all_ppp <- build_multitype_ppp(T, S, L)
   list(
-    cross.K.TS = Kcross(all_ppp, i = "T", j = "S", r = r),
-    cross.K.TI = Kcross(all_ppp, i = "T", j = "L", r = r),
-    cross.K.IS = Kcross(all_ppp, i = "L", j = "S", r = r)
+    cross.K.TS = if (npoints(T) >= 3 && npoints(S) >= 3) safe_fv(spatstat.explore::Kcross(all_ppp, i = "T", j = "S", r = r, correction = "isotropic")) else NULL,
+    cross.K.TI = if (npoints(T) >= 3 && npoints(L) >= 3) safe_fv(spatstat.explore::Kcross(all_ppp, i = "T", j = "L", r = r, correction = "isotropic")) else NULL,
+    cross.K.IS = if (npoints(L) >= 3 && npoints(S) >= 3) safe_fv(spatstat.explore::Kcross(all_ppp, i = "L", j = "S", r = r, correction = "isotropic")) else NULL
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Local Cross-type K-function
-#' 
-#' Compute local (neighborhood) cross-type K-function for each pair.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Numeric vector of distances.
-#' @return A list with `localKcross.TS`, `localKcross.TI`, `localKcross.IS`.
-K_cross_local <- function(T, S, L, r = NULL) {
-  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L"
-  
-  n_T <- npoints(T)
-  n_S <- npoints(S)
-  n_L <- npoints(L)
-  
-  # Calculate sample sizes
-  n_sample_T <- 5; n_sample_S <- 5; n_sample_L <- 5
-  
-  # Subsample each pattern
-  if (n_sample_T < n_T) {
-    sampled_indices_T <- sample(1:n_T, n_sample_T, replace = FALSE)
-    T <- T[sampled_indices_T]
-  } else {
-    T <- T 
+#' Mark-weighted K-function (requires numeric marks, e.g., nuclear area)
+K_mark <- function(AllNumeric, r = NULL) {
+  if (is.null(AllNumeric) || !is.ppp(AllNumeric) || !is.numeric(marks(AllNumeric)) || npoints(AllNumeric) < 3) {
+    return(list(mark.K.all = NULL))
   }
-  
-  if (n_sample_S < n_S) {
-    sampled_indices_S <- sample(1:n_S, n_sample_S, replace = FALSE)
-    S <- S[sampled_indices_S]
-  } else {
-    S <- S
-  }
-  
-  if (n_sample_L < n_L) {
-    sampled_indices_L <- sample(1:n_L, n_sample_L, replace = FALSE)
-    L<- L[sampled_indices_L]
-  } else {
-    L <- L
-  }
-  
-  all_ppp <- superimpose(T, S, L, W = T$window)
-  all_ppp <- ppp(all_ppp$x, all_ppp$y, window = all_ppp$window,
-                 marks = factor(all_ppp$marks))
-  
   list(
-    cross.local.K.TS = localKcross(all_ppp, i = "T", j = "S", r = r),
-    cross.local.K.TI = localKcross(all_ppp, i = "T", j = "L", r = r),
-    cross.local.K.IS = localKcross(all_ppp, i = "L", j = "S", r = r)
+    mark.K.all = safe_fv(spatstat.explore::Kmark(AllNumeric, f = function(m1, m2) m1 * m2, r = r, correction = "isotropic"))
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Empty space F-Function
-#' 
-#' Compute F-function for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Fsingle.T`, `Fsingle.S`, `Fsingle.I` (class `fv`).
-F_single <- function(T, S, L, r = NULL) {
-  list(
-    single.F.T = Fest(T, r = r),
-    single.F.S = Fest(S, r = r),
-    single.F.I = Fest(L, r = r)
-  )
-}
-
-#-------------------------------------------------------------------------------
-#' Nearest Neighbor G-Function
-#' 
-#' Compute G-function for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Gsingle.T`, `Gsingle.S`, `Gsingle.I` (class `fv`).
-G_single <- function(T, S, L, r = NULL) {
-  list(
-    single.G.T = Gest(T, r = r),
-    single.G.S = Gest(S, r = r),
-    single.G.I = Gest(L, r = r)
-  )
-}
-
-#-------------------------------------------------------------------------------
-#' Cross-type G-function
-#' 
-#' Compute cross-type G-function between each pair.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Gcross.TS`, `Gcross.TI`, `Gcross.IS`.
-G_cross <- function(T, S, L, r = NULL) {
-  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L"
-  all_ppp <- superimpose(T, S, L, W = T$window)
-  all_ppp <- ppp(all_ppp$x, all_ppp$y, window = all_ppp$window,
-                 marks = factor(all_ppp$marks))
-  list(
-    cross.G.TS = Gcross(all_ppp, i = "T", j = "S", r = r),
-    cross.G.TI = Gcross(all_ppp, i = "T", j = "L", r = r),
-    cross.G.IS = Gcross(all_ppp, i = "L", j = "S", r = r)
-  )
-}
-
-#-------------------------------------------------------------------------------
-#' Single-type J-function
-#' 
-#' Compute Jest for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Jsingle.T`, `Jsingle.S`, `Jsingle.I` (class `fv`).
-J_single <- function(T, S, L, r = NULL) {
-  list(
-    single.J.T = Jest(T, r = r),
-    single.J.S = Jest(S, r = r),
-    single.J.I = Jest(L, r = r)
-  )
-}
-
-#-------------------------------------------------------------------------------
-#' Cross-type J-function
-#' 
-#' Compute Jcross between each pair.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Jcross.TS`, `Jcross.TI`, `Jcross.IS`.
-J_cross <- function(T, S, L, r = NULL) {
-  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L"
-  all_ppp <- superimpose(T, S, L, W = T$window)
-  all_ppp <- ppp(all_ppp$x, all_ppp$y, window = all_ppp$window,
-                 marks = factor(all_ppp$marks))
-  list(
-    cross.J.TS = Jcross(all_ppp, i = "T", j = "S", r = r),
-    cross.J.TI = Jcross(all_ppp, i = "T", j = "L", r = r),
-    cross.J.IS = Jcross(all_ppp, i = "L", j = "S", r = r)
-  )
-}
-
-#-------------------------------------------------------------------------------
 #' Besag's L-function (single-type)
-#' 
-#' Compute Lest for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Lsingle.T`, `Lsingle.S`, `Lsingle.I` (class `fv`).
 L_single <- function(T, S, L, r = NULL) {
   list(
-    single.L.T = Lest(T, r = r),
-    single.L.S = Lest(S, r = r),
-    single.L.I = Lest(L, r = r)
+    single.L.T = if (npoints(T) >= 3) safe_fv(spatstat.explore::Lest(T, r = r, correction = "Ripley")) else NULL,
+    single.L.S = if (npoints(S) >= 3) safe_fv(spatstat.explore::Lest(S, r = r, correction = "Ripley")) else NULL,
+    single.L.I = if (npoints(L) >= 3) safe_fv(spatstat.explore::Lest(L, r = r, correction = "Ripley")) else NULL
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Cross-type L-function
-#' 
-#' Compute Lcross between each pair.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Lcross.TS`, `Lcross.TI`, `Lcross.IS`.
+#' Cross-type L-function (symmetric pairs)
 L_cross <- function(T, S, L, r = NULL) {
-  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L"
-  all_ppp <- superimpose(T, S, L, W = T$window)
-  all_ppp <- ppp(all_ppp$x, all_ppp$y, window = all_ppp$window,
-                 marks = factor(all_ppp$marks))
+  all_ppp <- build_multitype_ppp(T, S, L)
   list(
-    cross.L.TS = Lcross(all_ppp, i = "T", j = "S", r = r),
-    cross.L.TI = Lcross(all_ppp, i = "T", j = "L", r = r),
-    cross.L.IS = Lcross(all_ppp, i = "L", j = "S", r = r)
+    cross.L.TS = if (npoints(T) >= 3 && npoints(S) >= 3) safe_fv(spatstat.explore::Lcross(all_ppp, i = "T", j = "S", r = r, correction = "isotropic")) else NULL,
+    cross.L.TI = if (npoints(T) >= 3 && npoints(L) >= 3) safe_fv(spatstat.explore::Lcross(all_ppp, i = "T", j = "L", r = r, correction = "isotropic")) else NULL,
+    cross.L.IS = if (npoints(L) >= 3 && npoints(S) >= 3) safe_fv(spatstat.explore::Lcross(all_ppp, i = "L", j = "S", r = r, correction = "isotropic")) else NULL
   )
 }
 
-#-------------------------------------------------------------------------------
+#' Empty-space F-function (single-type)
+F_single <- function(T, S, L, r = NULL) {
+  list(
+    single.F.T = if (npoints(T) >= 3) safe_fv(spatstat.explore::Fest(T, r = r)) else NULL,
+    single.F.S = if (npoints(S) >= 3) safe_fv(spatstat.explore::Fest(S, r = r)) else NULL,
+    single.F.I = if (npoints(L) >= 3) safe_fv(spatstat.explore::Fest(L, r = r)) else NULL
+  )
+}
+
+#' Cross-type Empty-space F-function (equals F of target type q)
+F_cross <- function(T, S, L, r = NULL) {
+  list(
+    cross.F.toT = if (npoints(T) >= 3) safe_fv(spatstat.explore::Fest(T, r = r)) else NULL,
+    cross.F.toS = if (npoints(S) >= 3) safe_fv(spatstat.explore::Fest(S, r = r)) else NULL,
+    cross.F.toI = if (npoints(L) >= 3) safe_fv(spatstat.explore::Fest(L, r = r)) else NULL
+  )
+}
+
+#' Nearest-Neighbor G-function (single-type)
+G_single <- function(T, S, L, r = NULL) {
+  list(
+    single.G.T = if (npoints(T) >= 3) safe_fv(spatstat.explore::Gest(T, r = r)) else NULL,
+    single.G.S = if (npoints(S) >= 3) safe_fv(spatstat.explore::Gest(S, r = r)) else NULL,
+    single.G.I = if (npoints(L) >= 3) safe_fv(spatstat.explore::Gest(L, r = r)) else NULL
+  )
+}
+
+#' Cross-type G-function (all 6 directed pairs by default)
+G_cross <- function(T, S, L, r = NULL, directed = TRUE) {
+  all_ppp <- build_multitype_ppp(T, S, L)
+  res <- list(
+    cross.G.T_to_S = if (npoints(T) >= 3 && npoints(S) >= 3) safe_fv(spatstat.explore::Gcross(all_ppp, i = "T", j = "S", r = r)) else NULL,
+    cross.G.T_to_I = if (npoints(T) >= 3 && npoints(L) >= 3) safe_fv(spatstat.explore::Gcross(all_ppp, i = "T", j = "L", r = r)) else NULL,
+    cross.G.I_to_S = if (npoints(L) >= 3 && npoints(S) >= 3) safe_fv(spatstat.explore::Gcross(all_ppp, i = "L", j = "S", r = r)) else NULL
+  )
+  if (isTRUE(directed)) {
+    res$cross.G.S_to_T <- if (npoints(S) >= 3 && npoints(T) >= 3) safe_fv(spatstat.explore::Gcross(all_ppp, i = "S", j = "T", r = r)) else NULL
+    res$cross.G.I_to_T <- if (npoints(L) >= 3 && npoints(T) >= 3) safe_fv(spatstat.explore::Gcross(all_ppp, i = "L", j = "T", r = r)) else NULL
+    res$cross.G.S_to_I <- if (npoints(S) >= 3 && npoints(L) >= 3) safe_fv(spatstat.explore::Gcross(all_ppp, i = "S", j = "L", r = r)) else NULL
+  }
+  res
+}
+
+#' Single-type J-function
+J_single <- function(T, S, L, r = NULL) {
+  list(
+    single.J.T = if (npoints(T) >= 3) safe_fv(spatstat.explore::Jest(T, r = r)) else NULL,
+    single.J.S = if (npoints(S) >= 3) safe_fv(spatstat.explore::Jest(S, r = r)) else NULL,
+    single.J.I = if (npoints(L) >= 3) safe_fv(spatstat.explore::Jest(L, r = r)) else NULL
+  )
+}
+
+#' Cross-type J-function (all 6 directed pairs by default)
+J_cross <- function(T, S, L, r = NULL, directed = TRUE) {
+  all_ppp <- build_multitype_ppp(T, S, L)
+  res <- list(
+    cross.J.T_to_S = if (npoints(T) >= 3 && npoints(S) >= 3) safe_fv(spatstat.explore::Jcross(all_ppp, i = "T", j = "S", r = r)) else NULL,
+    cross.J.T_to_I = if (npoints(T) >= 3 && npoints(L) >= 3) safe_fv(spatstat.explore::Jcross(all_ppp, i = "T", j = "L", r = r)) else NULL,
+    cross.J.I_to_S = if (npoints(L) >= 3 && npoints(S) >= 3) safe_fv(spatstat.explore::Jcross(all_ppp, i = "L", j = "S", r = r)) else NULL
+  )
+  if (isTRUE(directed)) {
+    res$cross.J.S_to_T <- if (npoints(S) >= 3 && npoints(T) >= 3) safe_fv(spatstat.explore::Jcross(all_ppp, i = "S", j = "T", r = r)) else NULL
+    res$cross.J.I_to_T <- if (npoints(L) >= 3 && npoints(T) >= 3) safe_fv(spatstat.explore::Jcross(all_ppp, i = "L", j = "T", r = r)) else NULL
+    res$cross.J.S_to_I <- if (npoints(S) >= 3 && npoints(L) >= 3) safe_fv(spatstat.explore::Jcross(all_ppp, i = "S", j = "L", r = r)) else NULL
+  }
+  res
+}
+
 #' Pair Correlation Function (single-type)
-#' 
-#' Compute pcf for each point pattern.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `pcf.T`, `pcf.S`, `pcf.I` (class `fv`).
 PairCorrelation <- function(T, S, L, r = NULL) {
   list(
-    single.pcf.T = pcf(T, r = r),
-    single.pcf.S = pcf(S, r = r),
-    single.pcf.I = pcf(L, r = r)
+    single.pcf.T = if (npoints(T) >= 5) safe_fv(spatstat.explore::pcf(T, r = r)) else NULL,
+    single.pcf.S = if (npoints(S) >= 5) safe_fv(spatstat.explore::pcf(S, r = r)) else NULL,
+    single.pcf.I = if (npoints(L) >= 5) safe_fv(spatstat.explore::pcf(L, r = r)) else NULL
   )
 }
 
-#-------------------------------------------------------------------------------
-#' Cross-type Pair Correlation Function
-#' 
-#' Compute cross-type pcf between each pair.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `pcfcross.TS`, `pcfcross.TI`, `pcfcross.IS`.
-PairCorrelation_cross <- function(T, S, L, r = NULL) {
-  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L"
-  all_ppp <- superimpose(T, S, L, W = T$window)
-  all_ppp <- ppp(all_ppp$x, all_ppp$y, window = all_ppp$window,
-                 marks = factor(all_ppp$marks))
-  list(
-    cross.pcf.TS = pcfcross(all_ppp, i = "T", j = "S", r = r),
-    cross.pcf.TI = pcfcross(all_ppp, i = "T", j = "L", r = r),
-    cross.pcf.IS = pcfcross(all_ppp, i = "L", j = "S", r = r)
+#' Cross-type Pair Correlation Function (all 6 directed pairs by default)
+PairCorrelation_cross <- function(T, S, L, r = NULL, directed = TRUE) {
+  all_ppp <- build_multitype_ppp(T, S, L)
+  res <- list(
+    cross.pcf.T_to_S = if (npoints(T) >= 5 && npoints(S) >= 5) safe_fv(spatstat.explore::pcfcross(all_ppp, i = "T", j = "S", r = r)) else NULL,
+    cross.pcf.T_to_I = if (npoints(T) >= 5 && npoints(L) >= 5) safe_fv(spatstat.explore::pcfcross(all_ppp, i = "T", j = "L", r = r)) else NULL,
+    cross.pcf.I_to_S = if (npoints(L) >= 5 && npoints(S) >= 5) safe_fv(spatstat.explore::pcfcross(all_ppp, i = "L", j = "S", r = r)) else NULL
   )
+  if (isTRUE(directed)) {
+    res$cross.pcf.S_to_T <- if (npoints(S) >= 5 && npoints(T) >= 5) safe_fv(spatstat.explore::pcfcross(all_ppp, i = "S", j = "T", r = r)) else NULL
+    res$cross.pcf.I_to_T <- if (npoints(L) >= 5 && npoints(T) >= 5) safe_fv(spatstat.explore::pcfcross(all_ppp, i = "L", j = "T", r = r)) else NULL
+    res$cross.pcf.S_to_I <- if (npoints(S) >= 5 && npoints(L) >= 5) safe_fv(spatstat.explore::pcfcross(all_ppp, i = "S", j = "L", r = r)) else NULL
+  }
+  res
 }
 
-#-------------------------------------------------------------------------------
-#' Cross-type I Function
-#' 
-#' Compute multitype I-function for each cross-type.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Optional distances.
-#' @return A list with `Icross.TS`, `Icross.TI`, `Icross.IS`.
-I_cross <- function(T, S, L, r = NULL) {
-  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L"
-  all_ppp <- superimpose(T, S, L, W = T$window)
-  all_ppp <- ppp(all_ppp$x, all_ppp$y, window = all_ppp$window,
-                 marks = factor(all_ppp$marks))
+#' Mark Connection Function (cross-type, seeded subsample up to 1,000/type)
+MarkConnect_cross <- function(T, S, L, r = NULL, seed = 20261128) {
+  if (!is.null(seed)) {
+    old_seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+    on.exit(restore_rng_state(old_seed), add = TRUE)
+    set.seed(seed)
+  }
+  subsample <- function(X, k = 1000L) {
+    if (npoints(X) > k) X[sample(seq_len(npoints(X)), k, replace = FALSE)] else X
+  }
+  T_s <- subsample(T); S_s <- subsample(S); L_s <- subsample(L)
+  all_ppp <- build_multitype_ppp(T_s, S_s, L_s)
   list(
-    cross.I.TS = Iest(all_ppp, i = "T", j = "S", r = r),
-    cross.I.TI = Iest(all_ppp, i = "T", j = "L", r = r),
-    cross.I.IS = Iest(all_ppp, i = "L", j = "S", r = r)
-  )
-}
-
-#-------------------------------------------------------------------------------
-#' Marked Connection Function (cross-type)
-#' 
-#' Compute markconnect for each cross-type.
-#' 
-#' @param T,S,L `ppp` objects.
-#' @param r Numeric vector of distances.
-#' @return A list with `markconnect.TS`, `markconnect.TI`, `markconnect.IS`.
-MarkConnect_cross <- function(T, S, L, r = NULL) {
-  marks(T) <- "T"; marks(S) <- "S"; marks(L) <- "L"
-  
-  n_T <- npoints(T)
-  n_S <- npoints(S)
-  n_L <- npoints(L)
-  
-  # Sample max(1000, npoints) points from each cell-type subset
-  n_sample_T <- 1000; n_sample_S <- 1000; n_sample_L <- 1000
-  
-  # Subsample each pattern
-  if (n_sample_T < n_T) {
-    sampled_indices_T <- sample(1:n_T, n_sample_T, replace = FALSE)
-    T <- T[sampled_indices_T]
-  } else {
-    T <- T 
-  }
-  
-  if (n_sample_S < n_S) {
-    sampled_indices_S <- sample(1:n_S, n_sample_S, replace = FALSE)
-    S <- S[sampled_indices_S]
-  } else {
-    S <- S
-  }
-  
-  if (n_sample_L < n_L) {
-    sampled_indices_L <- sample(1:n_L, n_sample_L, replace = FALSE)
-    L<- L[sampled_indices_L]
-  } else {
-    L <- L
-  }
-  all_ppp <- superimpose(T, S, L, W = T$window)
-  all_ppp <- ppp(all_ppp$x, all_ppp$y, window = all_ppp$window,
-                 marks = factor(all_ppp$marks))
-  list(
-    cross.markconnect.TS = markconnect(all_ppp, i = "T", j = "S", r = r),
-    cross.markconnect.TI = markconnect(all_ppp, i = "T", j = "L", r = r),
-    cross.markconnect.IS = markconnect(all_ppp, i = "L", j = "S", r = r)
+    cross.markconnect.TS = if (npoints(T_s) >= 5 && npoints(S_s) >= 5) safe_fv(spatstat.explore::markconnect(all_ppp, i = "T", j = "S", r = r)) else NULL,
+    cross.markconnect.TI = if (npoints(T_s) >= 5 && npoints(L_s) >= 5) safe_fv(spatstat.explore::markconnect(all_ppp, i = "T", j = "L", r = r)) else NULL,
+    cross.markconnect.IS = if (npoints(L_s) >= 5 && npoints(S_s) >= 5) safe_fv(spatstat.explore::markconnect(all_ppp, i = "L", j = "S", r = r)) else NULL
   )
 }
