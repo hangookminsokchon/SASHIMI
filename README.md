@@ -103,7 +103,7 @@ SASHIMI/
 │   │   ├── r/                       # helpers.R, areal_features.R, functional_features.R, single_runner.R, batch_runner.R, downstream_stats.R
 │   │   └── python/                  # topological_features.py, topo_runner.py
 │   ├── templates/                   # index.html (Single/Pairwise + Batch Cohort + Descriptor Guide)
-│   ├── static/                      # style.css, app.js, bg-hero.png
+│   ├── static/                      # style.css, app.js, bg-1.jpg
 │   ├── examples/                    # Synthetic A/B, 4-col mark, and 24-region/12-patient batch examples
 │   └── tests/                       # test_all.py automated verification suite
 ├── src/                             # Standalone R/Python feature extraction modules (mirrored from web_app/backend)
