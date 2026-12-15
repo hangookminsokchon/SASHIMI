@@ -1,89 +1,127 @@
-# SASHIMI Web App V2 — Web Developer Handoff Guide (웹 개발자 전달 가이드)
+# SASHIMI Web App V2 developer handoff
 
-이 패키지는 JIIM Major Revision (`JDIM-D-26-05168`) 원고·코드 감사 결과를 모두 반영하고, **27개 전체 descriptor 통일 + 멀티 리전 Batch Input + 코호트 단위 통계 분석**까지 구현·검증한 완결판 웹 애플리케이션입니다.
+SASHIMI V2 is a Flask application that runs R and Python workers. It supports single-region analysis, comparison of two regions, and batch analysis of a patient cohort. This guide covers the 27 descriptors reviewed for the JIIM manuscript revision (`JDIM-D-26-05168`) and the steps to deploy the app on UTSW BioHPC.
 
----
+## Run the app locally
 
-## 1. 기존 웹(`lce.biohpc.swmed.edu/sashimi/`) 대비 바뀐 핵심 사항
-
-### A. 버그 수정 및 27개 Descriptor 완전 통일
-1. **비정사각 좌표 종횡비 보존 (`normalize_coords`)**: `x`, `y`를 각각 `[0,1]`로 찌그러뜨리던 문제를 고쳐 두 축 모두 긴 변 $L = \max(w, h)$로 나누고 `owin` 창을 유지합니다.
-2. **Bhattacharyya 계수 (`bhattacharyya`)**: `dispRity::bhatt.coeff` 대신 $20\times 20$ 타일 위치가 정렬된 $\sum_i \sqrt{p_i q_i}$를 계산합니다(`dispRity` 의존성 제거).
-3. **Join Count (`join_count_stats`)**: 모든 12개 출력(`JC.pp/pq/qq/total` × `T/S/I`)을 계산해 `areal_results.csv`(지표 45열, `dataset` 열 포함 총 46열)에 포함합니다.
-4. **방향성 $K$ (`K_sector`)**: `spatstat::Ksector(..., begin, end, units="degrees")`를 정확히 호출합니다(기본 `-30`~`30`도).
-5. **Mark Connection Function (`MarkConnect_cross`)**: `seed = 20261128` 고정 및 RNG 상태 복원으로 재현성을 보장합니다.
-6. **누락 Feature 추가**:
-   - `F_single`, `F_cross` (표적 유형별 empty-space $F$)
-   - `K_mark` (4번째 수치형 열 `mark`가 있을 때 `Kmark` 계산; 3열만 올리면 45개 areal 결과는 정상 산출하고 안내 메시지 표시)
-   - `G_cross`, `J_cross`, `PairCorrelation_cross`: **6개 방향 쌍 전부**(`T->S`, `S->T`, `T->I`, `I->T`, `S->I`, `I->S`) 지원
-7. **Witness-Complex Topology (`topological_features.py` + `topo_runner.py`)**:
-   - `seed=2026`, `n_draws=10` (단일 웹/CLI 기본값; 배치 웹 UI 기본값 `3`, 사용자 조정 가능), `open_bars='cap'`($\alpha^2=0.1$에서 열린 $H_1$ 보존), 소규모 영역($\max(N_p, N_q) \le 2000$)일 때 $\lfloor \max/10 \rfloor$ 서브샘플 규칙 적용.
-   - 웹 UI에서는 원고에 정의된 Witness Complex 3쌍만 빠르게 계산합니다(미문서화 cubical complex 생략).
-8. **미구현/오류 프로토타입 제거 & 원본 레이아웃 계승**:
-   - 잘못된 값을 내거나 원고에 없던 `I_cross`, `K_scaled`, `K_local`, `K_cross_local`을 UI 드롭다운에서 제거했습니다.
-   - `templates/index.html`과 `static/style.css`는 기존 운영 사이트(`Start Bootstrap Grayscale v6.0.3` / `Bootstrap 4.5.3`, `#64a19d` 테마, `Varela Round`/`Nunito` 폰트, Hero/About/How It Works/Online Analysis/Contact Us/Footer 구조)를 그대로 유지하면서, 27개 descriptor·Batch Cohort Analysis·Descriptors 가이드 섹션을 통합했습니다.
-   - 헤더 부제는 최신 원고 제목(`Spatial Analysis for Segmented Histopathology Images: Methods and Implementation`)으로 유지했고, 단일 분석 폼 안에는 운영 서버용 `captcha.php` 연동 위치(HTML 주석)를 남겨두었습니다.
-   - 로컬 `areal_features.R` 끝에 있던 하드코딩 `save.image()`를 제거했습니다.
-
-### B. 신규 기능: Batch Input & Downstream Cohort Analyses
-- **Batch 입력**: 여러 영역 CSV가 담긴 `.zip` 또는 다중 `.csv` 선택 + 선택적 코호트 `manifest.csv` (`region_file, patient_id, slide_id, group, time, event, age, stage`).
-- **원클릭 Batch 예시**: `examples/example_batch_regions.zip` (합성 24개 영역) + `examples/example_batch_manifest.csv` (12명 환자) 내장 및 다운로드 링크 제공.
-- **자동 수행되는 논문 동일 다운스트림 분석 (`backend/r/downstream_stats.R`)**:
-  1. **2단계 환자 단위 집계 & 반복 측정 신뢰도(ICC)**: `region → slide → patient` 평균 + 반복 영역 신뢰도 표.
-  2. **3×3 조직 이웃 초과 행렬 (Figure 3 스타일)**: 반경 `r_nb = 0.015`에서 고정 개수 relabeling 기댓값 대비 초과(%p) + 95% 환자 부트스트랩 신뢰구간 + 히트맵 PNG.
-  3. **환자 단위 그룹 비교** (`group` 열 있을 때): Wilcoxon/Kruskal + 효과크기(Cohen's $d$ / $\eta^2$) + family 내 Holm $p$ + 전체 BH $q$.
-  4. **탐색적 환자 단위 생존 분석** (`time`, `event` 있을 때): 표준화 Cox PH (HR, 95% CI, LRT $p$, Holm $p$, BH $q$) + 5-fold 교차검증 C-index + forest plot PNG.
-- 모든 CSV와 PNG 그래프를 `sashimi_batch_results.zip`으로 한 번에 다운로드할 수 있습니다.
-
----
-
-## 2. 디렉토리 구조
-
-```
-17_sashimi_web_v2/
-├── app.py                        # Flask 서버 (Single / Batch / Example 라우트)
-├── requirements.txt              # Python 패키지 (Flask, gudhi, pandas 등)
-├── R_dependencies.R              # CRAN 패키지 설치 스크립트
-├── backend/
-│   ├── r/
-│   │   ├── helpers.R             # 3/4열 CSV 파싱, 종횡비 보존 정규화, 45열 areal 집계
-│   │   ├── areal_features.R      # 45열 grid/areal 지표
-│   │   ├── functional_features.R # 15종 functional wrapper (6방향 cross, K_mark 포함)
-│   │   ├── single_runner.R       # Single/Pairwise 워커
-│   │   ├── batch_runner.R        # Multi-region band-mean & 3x3 neighborhood 워커
-│   │   └── downstream_stats.R    # 2단계 집계, 신뢰도, Fig.3 히트맵, 그룹/Cox/CV 분석
-│   └── python/
-│       ├── topological_features.py # 패치된 Witness complex 모듈
-│       └── topo_runner.py          # Single & Batch Witness CLI
-├── examples/                     # 합성 Single(A, B, 4열 Mark) & Batch(ZIP + manifest) 예시
-├── templates/index.html          # 3-Tab 웹 UI
-├── static/{style.css,app.js}     # 프론트엔드 스타일·스크립트
-└── tests/test_all.py             # 전체 기능·API 자동 검증 테스트
-```
-
----
-
-## 3. 서버 실행 및 배포 방법 (UTSW BioHPC 서버)
+Activate your Python environment and make sure `Rscript` is on your path. Run these commands from the repository root.
 
 ```bash
-# 1) Python & R 의존성 확인
-pip install -r requirements.txt
+cd web_app
+python3 -m pip install -r requirements.txt
 Rscript R_dependencies.R
+```
 
-# 2) GUDHI가 설치된 Python 경로 지정 (Flask 실행 환경과 같다면 생략 가능)
+The app looks for GUDHI in the Python environment that runs Flask. If it cannot find GUDHI, it skips topology and returns a warning. Set either variable below if you need to select a specific interpreter. Replace the example paths with paths on your server.
+
+```bash
 export SASHIMI_TOPO_PYTHON=/path/to/python_with_gudhi
-export SASHIMI_RSCRIPT=$(which Rscript)
+export SASHIMI_RSCRIPT=/path/to/Rscript
+```
 
-# 3) 테스트 실행
+Run the test suite, then start the development server.
+
+```bash
 python3 tests/test_all.py
-
-# 4) 개발 서버 실행
 PORT=5055 python3 app.py
+```
 
-# 5) 운영(WSGI) 실행 예시 (단일 작업/배치가 수십 초 걸리므로 timeout 300s 권장)
+Open [http://127.0.0.1:5055](http://127.0.0.1:5055) and check the bundled synthetic examples.
+
+| Action | Expected result |
+| --- | --- |
+| Select **Run Example A & B** under **Single / Pairwise Analysis**. | `areal_results.csv` contains one row per pattern and 46 columns, including `dataset`. |
+| Select **Run 4-Col Mark Example (K_mark)**. | The app uses the numeric fourth column to compute the mark-weighted K function. |
+| Select **Run Batch Example (24 Regions, 12 Patients)** under **Batch Cohort Analysis**. | The patient table contains 12 patients. Download `sashimi_batch_results.zip` to inspect the CSV tables and PNG plots. |
+
+## Input files and cohort analysis
+
+Use one CSV file per region. Include a header and put the columns in the order `x,y,type` or `x,y,type,mark`. The optional fourth column must be numeric for `K_mark`. With three columns, the app still computes all 45 areal statistics and displays a message if the user selects `K_mark`.
+
+For a batch, upload multiple CSV files or a ZIP archive of region CSVs. The bundled example pairs [example_batch_regions.zip](examples/example_batch_regions.zip) with [example_batch_manifest.csv](examples/example_batch_manifest.csv).
+
+### Link regions to patients
+
+Supply an optional `manifest.csv` with one row per region. Use the following header for the full set of fields.
+
+```csv
+region_file,patient_id,slide_id,group,time,event,age,stage
+```
+
+Only `region_file` is required in the manifest. It must match the uploaded CSV filename. Supply `patient_id` and `slide_id` when regions share a patient or slide. The app substitutes the region filename for each missing ID. **Without a manifest, the app treats each region as a separate patient and slide.**
+
+### Interpret the batch outputs
+
+[downstream_stats.R](backend/r/downstream_stats.R) runs the analyses supported by the uploaded data.
+
+- **Patient summaries and repeatability.** The worker averages regions within each slide, then averages slides within each patient. Each slide has equal weight in the patient mean. With sufficient repeated regions, it reports intraclass correlation coefficients (ICCs) and the reliability of patient means in `feature_reliability.csv`.
+- **Tissue neighborhoods.** For each of the nine directed cell-type combinations, the worker measures the percentage of source cells with at least one target neighbor within the selected radius (default `r_nb = 0.015` in normalized units). It subtracts the percentage expected under random relabeling with fixed cell-type counts. The summary reports excess in percentage points with 95% patient-bootstrap confidence intervals. The 3 × 3 heatmap follows Figure 3 of the manuscript.
+- **Group comparisons.** Supply `group` for at least two groups with at least two patients each. For two groups, the worker reports the Wilcoxon rank-sum test and Cohen’s d. For more groups, it reports the Kruskal–Wallis test and an eta-squared effect size.
+- **Exploratory survival analysis.** Supply positive follow-up `time` and binary `event` values (1 for an event, 0 for censoring). Each Cox model requires at least 10 patients and 5 events with usable data. The worker standardizes each feature and includes `age` and `stage` when eligible. Outputs include hazard ratios, 95% confidence intervals, likelihood-ratio p-values, a cross-validated C-index using up to five folds, and a forest plot.
+
+For group and survival analyses, the worker reports Holm-adjusted p-values within each feature family and Benjamini–Hochberg q-values across all features tested in that analysis.
+
+## Changes from the [original web app](https://lce.biohpc.swmed.edu/sashimi/)
+
+### Spatial and areal descriptors
+
+The code uses T for tumor cells, S for stromal cells, and I for immune cells.
+
+| Function | V2 behavior |
+| --- | --- |
+| `normalize_coords` | Shifts the region to the origin and divides both axes by $L = \max(w,h)$. The transformed `owin` observation window preserves the aspect ratio of rectangular regions. |
+| `bhattacharyya` | Aligns corresponding tiles on a 20 × 20 grid and computes $\sum_i \sqrt{p_i q_i}$ from the two normalized distributions of cell counts across tiles. This removes the dependency on `dispRity::bhatt.coeff`. |
+| `join_count_stats` | Adds all 12 join counts to `areal_results.csv`. Each cell type has four columns with the prefixes `JC.pp`, `JC.pq`, `JC.qq`, and `JC.total`. |
+| `K_sector` | Calls `spatstat.explore::Ksector` with `begin`, `end`, and `units = "degrees"` by default. The default sector spans −30° to 30°. |
+| `MarkConnect_cross` | Uses seed `20261128` for subsampling and restores the previous random number generator state on exit. |
+| `F_single`, `F_cross` | Compute the empty-space distribution for each target cell type. |
+| `K_mark` | Calls `Kmark` when the input includes numeric marks. |
+| `G_cross`, `J_cross`, `PairCorrelation_cross` | Compute all six directions between distinct types (T → S, S → T, T → I, I → T, S → I, I → S). |
+
+### Witness complexes
+
+The web app computes witness complexes for the three pairs described in the manuscript (tumor–immune, tumor–stromal, and immune–stromal). It omits the experimental cubical complex calculations.
+
+- The default seed is `2026`. Single-region web requests and both command-line modes average 10 draws by default. The batch web form defaults to 3 draws. Users can adjust the draw count in either form.
+- With `open_bars="cap"`, the worker retains H₁ intervals still open at the filtration limit and caps them at $\alpha^2 = 0.1$.
+- Let $N$ be the larger of the two cell counts. The initial sample size per type is $\lfloor N/10 \rfloor$ for $N \le 2000$ and 200 otherwise. The worker bounds the sample size between 3 and the smaller cell count. It skips the pair if either type has fewer than 3 cells.
+
+### Interface and cleanup
+
+The page retains the original Start Bootstrap Grayscale v6.0.3 layout, Bootstrap 4.5.3, the `#64a19d` theme color, and the Varela Round and Nunito fonts. The header displays the manuscript title, *Spatial Analysis for Segmented Histopathology Images: Methods and Implementation*. The Online Analysis section now includes a batch workflow, and the Descriptors section documents all 27 descriptors and the input formats.
+
+The feature menu no longer lists the incomplete or undocumented prototypes `I_cross`, `K_scaled`, `K_local`, or `K_cross_local`. The R worker no longer calls the hard-coded `save.image()` at the end of `areal_features.R`.
+
+## File guide
+
+All paths are relative to `web_app/`.
+
+| File | Responsibility |
+| --- | --- |
+| [app.py](app.py) | Flask routes for analysis, examples, and result downloads |
+| [requirements.txt](requirements.txt), [R_dependencies.R](R_dependencies.R) | Python dependencies and the R package installer |
+| [helpers.R](backend/r/helpers.R) | CSV parsing, coordinate normalization, and assembly of the 45 areal statistics |
+| [areal_features.R](backend/r/areal_features.R) | Grid-based and other areal statistics |
+| [functional_features.R](backend/r/functional_features.R) | Wrappers for the 15 functional descriptors |
+| [single_runner.R](backend/r/single_runner.R) | Single-region and pairwise analyses |
+| [batch_runner.R](backend/r/batch_runner.R) | Region-level features, averages over distance bands, and tissue neighborhoods |
+| [downstream_stats.R](backend/r/downstream_stats.R) | Patient aggregation, repeatability, cohort analyses, and plots |
+| [topological_features.py](backend/python/topological_features.py), [topo_runner.py](backend/python/topo_runner.py) | Witness complex computation and the single and batch command-line entry points |
+| [examples/](examples/) | Synthetic single-region, pairwise, marked, and batch inputs |
+| [index.html](templates/index.html), [style.css](static/style.css), [app.js](static/app.js) | Page layout, styling, forms, and result displays |
+| [test_all.py](tests/test_all.py) | Automated feature and API tests |
+
+## Deploy on UTSW BioHPC
+
+Run Gunicorn from `web_app/`. The following example starts four workers on port 8000 with a 300-second timeout.
+
+```bash
 gunicorn -w 4 -t 300 -b 0.0.0.0:8000 app:app
 ```
 
-> **참고 (보안/운영 팁):**
-> - 현재 UTSW BioHPC 운영 서버에 붙은 4자리 문자 Verification Code(CAPTCHA)나 리버스 프록시(`/sashimi/` prefix)가 필요하면 Flask Blueprint 또는 `APPLICATION_ROOT` 설정을 기존 게이트웨이 설정에 맞춰 연결해 주세요.
-> - `jobs/` 폴더에는 요청별 임시 파일이 쌓이므로 cron 등으로 오래된 작업 폴더(예: 24시간 경과)를 주기적으로 정리하는 것을 권장합니다.
+Before going live, check the following settings.
+
+- **Timeouts.** Requests wait for the analysis workers to finish. A batch can exceed 300 seconds, especially with topology enabled. Test a representative batch and adjust both Gunicorn and reverse proxy timeouts to cover the full request.
+- **URL prefix.** If the gateway mounts the app at `/sashimi/`, check the root-relative paths in `static/app.js`, `templates/index.html`, and `app.py`. Verify that `/api/`, `/download/example/`, and `/jobs/` requests reach the app through the gateway.
+- **Verification code.** The single-analysis form in `templates/index.html` contains a commented placeholder for `captcha.php`. If the site requires the four-character CAPTCHA, connect the form to the gateway and verify that the server checks the code.
+- **Job files.** The app stores inputs and results under `jobs/`. Give the service account write access and schedule cleanup of completed jobs according to the site's retention policy, for example after 24 hours.
